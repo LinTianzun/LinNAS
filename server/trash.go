@@ -82,6 +82,8 @@ func (s *Server) moveToTrash(lib *Library, abs string) (string, error) {
 		}
 		dst = filepath.Join(td, id+"_"+itoa(i)+"__"+name)
 	}
+	// 移入回收站即从正常可见区消失:清掉源文件的明文缩略图缓存。
+	s.purgeThumbForTree(abs)
 	if err := os.Rename(abs, dst); err != nil {
 		// 跨盘:复制再删除
 		if cerr := copyTree(abs, dst); cerr != nil {

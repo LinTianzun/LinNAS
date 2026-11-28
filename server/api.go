@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -209,7 +210,7 @@ func NewServer(cfg *Config) *Server {
 	// 在服务端所在电脑打开系统设置页
 	api.HandleFunc("POST /api/system/open", s.handleOpenSettings)
 
-	s.mux.Handle("/api/", s.withToken(s.auditLog(s.recordDevice(s.logRequests(api)))))
+	s.mux.Handle("/api/", s.recoverPanic(s.withToken(s.auditLog(s.recordDevice(s.logRequests(api))))))
 	s.mux.Handle("/dav/", s.withWebDAVAuth(s.auditWebDAV(s.recordDevice(s.logRequests(http.HandlerFunc(s.handleWebDAV))))))
 	// 分享链接公开访问(免登录),更具体的路径优先于 /api/
 	s.mux.HandleFunc("GET /api/share/{id}", s.handleShareInfo)
@@ -219,7 +220,7 @@ func NewServer(cfg *Config) *Server {
 	s.mux.HandleFunc("GET /api/pair", s.handlePairInfo)
 	s.mux.HandleFunc("GET /api/pair/qr", s.handlePairQR)
 	s.mux.HandleFunc("GET /pair", s.handlePairPage)
-	s.mux.Handle("/ui/", http.StripPrefix("/ui/", http.FileServer(http.FS(uiFS))))
+	s.mux.Handle("/ui/", uiHandler(uiFS))
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -231,7 +232,31 @@ func NewServer(cfg *Config) *Server {
 }
 
 // Handler returns the root handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return s.securityHeaders(s.mux) }
+
+// securityHeaders 为所有响应补充基础安全响应头。
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// recoverPanic 兜底处理器中的 panic:记录堆栈并返回 500,避免直接断开连接且无留痕。
+func (s *Server) recoverPanic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("panic %s %s: %v\n%s", r.Method, r.URL.Path, rec, debug.Stack())
+				writeErr(w, http.StatusInternalServerError, "服务器内部错误")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
 
 // ListenAddr formats host:port for net.Listen.
 func (s *Server) ListenAddr() string {
@@ -241,10 +266,15 @@ func (s *Server) ListenAddr() string {
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		rid := r.Header.Get("X-Request-ID")
+		if rid == "" {
+			rid = newUploadID()[:12]
+		}
+		w.Header().Set("X-Request-ID", rid)
 		lrw := &loggingResponseWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(lrw, r)
-		log.Printf("%s %s %d %s from %s", r.Method, r.URL.Path, lrw.status,
-			time.Since(start).Round(time.Millisecond), clientIP(r))
+		log.Printf("req=%s %s %s status=%d dur=%s bytes=%d ip=%s", rid, r.Method, r.URL.Path,
+			lrw.status, time.Since(start).Round(time.Millisecond), lrw.bytes, clientIP(r))
 	})
 }
 
@@ -252,6 +282,7 @@ type loggingResponseWriter struct {
 	http.ResponseWriter
 	status int
 	wrote  bool
+	bytes  int64
 }
 
 func (w *loggingResponseWriter) WriteHeader(code int) {
@@ -260,6 +291,23 @@ func (w *loggingResponseWriter) WriteHeader(code int) {
 		w.wrote = true
 	}
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *loggingResponseWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	w.bytes += int64(n)
+	if !w.wrote {
+		w.status = 200
+		w.wrote = true
+	}
+	return n, err
+}
+
+// Flush 透传,保证流式响应(如视频/下载)不被日志包装阻断。
+func (w *loggingResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 // withToken enforces authentication and role-based authorization.
@@ -401,13 +449,21 @@ func (s *Server) excluded(lib *Library, abs string) bool {
 	return s.cfg.ExcludedAbs(lib, abs)
 }
 
-// handleHealth returns basic service info.
+// handleHealth returns basic service info plus a health breakdown (index/ffmpeg).
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{
+	resp := map[string]any{
 		"ok":      true,
 		"version": Version,
 		"name":    s.cfg.DisplayName(),
-	})
+	}
+	if s.index != nil {
+		resp["index"] = s.index.Status()
+	} else {
+		resp["index"] = map[string]any{"enabled": false}
+	}
+	resp["ffmpeg"] = map[string]any{"ok": findFFmpeg() != ""}
+	resp["content"] = map[string]any{"enabled": s.index != nil && s.content != nil}
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleListLibs(w http.ResponseWriter, r *http.Request) {

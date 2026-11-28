@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha1"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -163,14 +161,11 @@ func (s *Server) serveThumbAbs(w http.ResponseWriter, r *http.Request, abs strin
 		return
 	}
 
-	thumbDir := filepath.Join(s.cfg.DataDir, "thumbs")
-	if err := os.MkdirAll(thumbDir, 0o755); err != nil {
+	out := thumbFileFor(s.cfg.DataDir, abs, info.ModTime().UnixNano(), width)
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		writeErr(w, 500, "创建缓存目录失败")
 		return
 	}
-	keyRaw := fmt.Sprintf("%s|%d|%d", strings.ToLower(abs), info.ModTime().UnixNano(), width)
-	sum := sha1.Sum([]byte(keyRaw))
-	out := filepath.Join(thumbDir, hex.EncodeToString(sum[:])+".jpg")
 
 	if _, err := os.Stat(out); err != nil {
 		tmp := out + "." + strconv.FormatInt(info.ModTime().UnixNano(), 36) + ".tmp.jpg"

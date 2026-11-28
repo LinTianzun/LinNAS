@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io"
@@ -151,9 +152,10 @@ func main() {
 	}
 
 	// 双击启动时控制台已隐藏,把日志同时写进 dataDir/linnas.log,便于排查。
+	// 按 10MB 轮转,最多保留 3 份备份,避免日志无限增长吃满数据盘。
 	if quietLaunch {
-		if lf, lerr := os.OpenFile(filepath.Join(dataDir, "linnas.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); lerr == nil {
-			log.SetOutput(io.MultiWriter(lf))
+		if lw, lerr := newRotatingFile(filepath.Join(dataDir, "linnas.log"), 10<<20, 3); lerr == nil {
+			log.SetOutput(io.MultiWriter(lw))
 			log.Printf("===== %s 启动 (pid %d) =====", Version, os.Getpid())
 		}
 	}
@@ -194,6 +196,15 @@ func main() {
 	}
 
 	srv := NewServer(cfg)
+
+	// 启动清理:丢弃旧布局的扁平缩略图缓存;删除 7 天以上无人认领的上传分片
+	// (上传会话只存内存,近期 .part 仍可被同名同大小重新 init 时续传)。
+	if n := purgeLegacyFlatThumbs(dataDir); n > 0 {
+		log.Printf("清理旧版缩略图缓存: %d 个", n)
+	}
+	if n := cleanupOrphanUploadParts(cfg, 7*24*time.Hour); n > 0 {
+		log.Printf("清理过期上传分片: %d 个", n)
+	}
 
 	// 媒体/文件索引(SQLite,纯 Go 驱动)。失败不影响主功能。
 	if ix, ixErr := OpenIndex(dataDir); ixErr != nil {
@@ -247,6 +258,7 @@ func main() {
 		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	ln, err := net.Listen("tcp", addr)
@@ -308,13 +320,24 @@ func main() {
 		})
 		<-shutdown
 		log.Printf("正在关闭...")
-		_ = httpSrv.Close()
+		shutdownHTTP(httpSrv)
 		return
 	}
 
 	<-stop
 	log.Printf("正在关闭...")
-	_ = httpSrv.Close()
+	shutdownHTTP(httpSrv)
+}
+
+// shutdownHTTP 优雅关闭:先停止接收新连接,给在途请求(分块上传/视频流)30s 收尾,
+// 超时才强制关闭,避免硬断造成半写文件。
+func shutdownHTTP(srv *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("优雅关闭超时,强制关闭: %v", err)
+		_ = srv.Close()
+	}
 }
 
 // localIPs lists non-loopback IPv4 addresses of this machine.

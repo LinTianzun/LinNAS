@@ -22,6 +22,11 @@ jobs:
       - name: Vet server
         working-directory: server
         run: go vet ./...
+      - name: Vulnerability scan (govulncheck)
+        working-directory: server
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Check Web UI JS syntax
+        run: node --check server/ui/dist/app.js
       - name: Build server
         working-directory: server
         run: go build -trimpath -ldflags "-s -w" -o linNas-server.exe .

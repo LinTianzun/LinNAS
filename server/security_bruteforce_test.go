@@ -143,11 +143,11 @@ func TestSessionsListAndRevoke(t *testing.T) {
 	}
 
 	// 非管理员只能吊销自己的会话
-	n, err := a.Revoke(s2.Token[:6], s3)
+	n, err := a.Revoke(sessionHash(s2.Token)[:6], s3)
 	if err == nil || n != 0 {
 		t.Fatalf("non-admin revoked another user's session: n=%d err=%v", n, err)
 	}
-	n, err = a.Revoke(s3.Token[:6], s3)
+	n, err = a.Revoke(sessionHash(s3.Token)[:6], s3)
 	if err != nil || n != 1 {
 		t.Fatalf("self revoke failed: n=%d err=%v", n, err)
 	}
@@ -155,7 +155,7 @@ func TestSessionsListAndRevoke(t *testing.T) {
 		t.Error("revoked session is still valid")
 	}
 	// admin 可以吊销任何会话
-	n, err = a.Revoke(s2.Token[:6], s1)
+	n, err = a.Revoke(sessionHash(s2.Token)[:6], s1)
 	if err != nil || n != 1 {
 		t.Fatalf("admin revoke failed: n=%d err=%v", n, err)
 	}

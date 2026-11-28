@@ -741,6 +741,7 @@ func (s *Server) runOrganize(job organizeJob, items []organizePlanItem) {
 			m.progress(i+1, moved, failed, skipped, it.From)
 			continue
 		}
+		s.purgeThumbForTree(fromAbs)
 		if err := os.Rename(fromAbs, target); err != nil {
 			failed++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: err.Error()})
@@ -811,6 +812,7 @@ func (s *Server) runOrganizeUndo(job organizeJob, plan []organizeJournalLine) {
 			m.progress(done, moved, failed, skipped, line.From)
 			continue
 		}
+		s.purgeThumbForTree(fromAbs)
 		if err := os.Rename(fromAbs, toAbs); err != nil {
 			failed++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: err.Error()})

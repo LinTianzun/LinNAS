@@ -3629,6 +3629,7 @@ function renderMediaGrid() {
     return row;
   };
   if (state.mediaGroup) {
+    const frag = document.createDocumentFragment();
     const groups = new Map();
     for (const it of state.mediaItems) {
       const dir = it.path.replace(/\/[^/]*$/, "") || "/";
@@ -3647,9 +3648,9 @@ function renderMediaGrid() {
       tg.className = "btn icon-btn mgroup-toggle";
       tg.innerHTML = `<span class="mgroup-chev">${svgIcon("arrow-down")}</span>`;
       h.appendChild(label); h.appendChild(tg);
-      grid.appendChild(h);
+      frag.appendChild(h);
       const rows = [];
-      groups.get(d).forEach((it) => { const r = mkRow(it); rows.push(r); grid.appendChild(r); });
+      groups.get(d).forEach((it) => { const r = mkRow(it); rows.push(r); frag.appendChild(r); });
 
       const handle = { dir: d, rows, tile: null };
       const setAttrs = (now) => {
@@ -3691,11 +3692,15 @@ function renderMediaGrid() {
       };
       mediaCollapseHandles.push(handle);
     }
+    // 一次性把分组结构挂到网格(减少逐节点 append 引发的布局抖动)。
+    grid.appendChild(frag);
     // 布局完成后按真实列数应用（首次渲染时行高/列数还没定）
     requestAnimationFrame(() => mediaCollapseHandles.forEach((hd) => hd.apply(!!state.mediaCollapsed[hd.dir])));
     return;
   }
-  for (const it of state.mediaItems) grid.appendChild(mkRow(it));
+  const frag = document.createDocumentFragment();
+  for (const it of state.mediaItems) frag.appendChild(mkRow(it));
+  grid.appendChild(frag);
 }
 
 /* ============================================================ 全局搜索 */

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"sort"
@@ -294,10 +295,24 @@ func (s *Server) contentExtractJob(job contentJob, cancel chan struct{}) content
 
 	switch ex.Reason {
 	case "":
-		if _, werr := s.index.db.Exec(`INSERT OR REPLACE INTO content
+		tx, terr := s.index.db.Begin()
+		if terr != nil {
+			return contentOutcome{kind: "failed", errMsg: "开启事务失败: " + terr.Error()}
+		}
+		// 先删除旧行(触发 FTS delete)再插入新行(触发 FTS insert),保证全文索引同步;
+		// 不用 INSERT OR REPLACE,因为 REPLACE 默认不触发 delete trigger,会残留旧索引。
+		if _, derr := tx.Exec(`DELETE FROM content WHERE lib_id = ? AND path = ?`, lib.ID, job.Path); derr != nil {
+			_ = tx.Rollback()
+			return contentOutcome{kind: "failed", errMsg: "清理旧内容索引失败: " + derr.Error()}
+		}
+		if _, werr := tx.Exec(`INSERT INTO content
 			(lib_id,path,mtime,size,text,indexed_at) VALUES (?,?,?,?,?,?)`,
 			lib.ID, job.Path, ex.ModTime, ex.Size, ex.Text, time.Now().Unix()); werr != nil {
+			_ = tx.Rollback()
 			return contentOutcome{kind: "failed", errMsg: "写入内容索引失败: " + werr.Error()}
+		}
+		if cerr := tx.Commit(); cerr != nil {
+			return contentOutcome{kind: "failed", errMsg: "提交内容索引失败: " + cerr.Error()}
 		}
 		return contentOutcome{kind: "done", truncated: ex.Truncated}
 	case "too-large", "encoding", "timeout", "cancelled":
@@ -667,12 +682,12 @@ func xmlCollectText(r io.Reader, textLocal, paraLocal string) (string, error) {
 //  内容检索
 // ============================================================
 
-// SearchContent 按正文关键词检索 content 表。q 为空返回空结果。
+// SearchContent 按正文关键词检索。≥3 字符走 FTS5(trigram)子串检索;更短的查询
+// 回退 LIKE(trigram 无法索引短于 3 字符的查询)。libID 非空时按存储库过滤。
 func (ix *Index) SearchContent(q, libID string, limit int) (contentSearchResp, error) {
-	resp := contentSearchResp{Hits: []contentHit{}, Total: 0, Truncated: false}
 	q = strings.TrimSpace(q)
 	if q == "" {
-		return resp, nil
+		return contentSearchResp{Hits: []contentHit{}, Total: 0, Truncated: false}, nil
 	}
 	if limit <= 0 {
 		limit = 50
@@ -680,19 +695,80 @@ func (ix *Index) SearchContent(q, libID string, limit int) (contentSearchResp, e
 	if limit > 500 {
 		limit = 500
 	}
+	if utf8.RuneCountInString(q) >= 3 {
+		if r, err := ix.searchContentFTS(q, libID, limit); err == nil {
+			return r, nil
+		} else {
+			log.Printf("正文 FTS 检索失败(回退 LIKE): %v", err)
+		}
+	}
+	return ix.searchContentLike(q, libID, limit)
+}
 
-	pattern := "%" + likeEscape(q) + "%"
-	where := `text LIKE ? ESCAPE '\'`
-	args := []any{pattern}
+// contentRowsToHits 按给定 rowid 顺序读取正文并生成命中片段(最多 limit 条)。
+func (ix *Index) contentRowsToHits(q string, rowIDs []int64, limit int) ([]contentHit, error) {
+	hits := []contentHit{}
+	if len(rowIDs) == 0 {
+		return hits, nil
+	}
+	if len(rowIDs) > limit {
+		rowIDs = rowIDs[:limit]
+	}
+	ph := make([]string, len(rowIDs))
+	args := make([]any, len(rowIDs))
+	for i, id := range rowIDs {
+		ph[i] = "?"
+		args[i] = id
+	}
+	rows, err := ix.db.Query(`SELECT rowid,lib_id,path,size,mtime,text FROM content WHERE rowid IN (`+strings.Join(ph, ",")+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type rec struct {
+		lib, vpath, text string
+		size, mt         int64
+	}
+	found := map[int64]rec{}
+	for rows.Next() {
+		var id int64
+		var r rec
+		if err := rows.Scan(&id, &r.lib, &r.vpath, &r.size, &r.mt, &r.text); err != nil {
+			return nil, err
+		}
+		found[id] = r
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range rowIDs { // 保持检索排序
+		r, ok := found[id]
+		if !ok {
+			continue
+		}
+		hits = append(hits, contentHit{
+			LibID: r.lib, Path: r.vpath, Name: BaseVirtual(r.vpath),
+			Size: r.size, ModTime: r.mt, Snippets: contentSnippets(r.text, q),
+		})
+	}
+	return hits, nil
+}
+
+// searchContentFTS 用 FTS5 trigram 检索(查询 ≥3 字符)。
+func (ix *Index) searchContentFTS(q, libID string, limit int) (contentSearchResp, error) {
+	resp := contentSearchResp{Hits: []contentHit{}, Total: 0, Truncated: false}
+	// 用短语(引号包裹)让 trigram 按「连续子串」匹配;内部引号转义为两个。
+	match := `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
+	joinWhere := `content_fts MATCH ?`
+	args := []any{match}
 	if libID != "" {
-		where += " AND lib_id = ?"
+		joinWhere += ` AND content.lib_id = ?`
 		args = append(args, libID)
 	}
+	base := ` FROM content_fts JOIN content ON content.rowid = content_fts.rowid WHERE ` + joinWhere
 
-	// 统计命中总数(最多统计到 contentTotalCap + 1,超出即 truncated)。
 	var count int
-	countSQL := `SELECT COUNT(*) FROM (SELECT 1 FROM content WHERE ` + where +
-		` LIMIT ` + strconv.Itoa(contentTotalCap+1) + `)`
+	countSQL := `SELECT count(*) FROM (SELECT 1` + base + ` LIMIT ` + strconv.Itoa(contentTotalCap+1) + `)`
 	if err := ix.db.QueryRow(countSQL, args...).Scan(&count); err != nil {
 		return resp, err
 	}
@@ -703,28 +779,73 @@ func (ix *Index) SearchContent(q, libID string, limit int) (contentSearchResp, e
 		resp.Total = count
 	}
 
-	rows, err := ix.db.Query(`SELECT lib_id,path,size,mtime,text FROM content WHERE `+where+
-		` ORDER BY lib_id, path LIMIT ?`, append(append([]any{}, args...), limit)...)
+	rows, err := ix.db.Query(`SELECT content.rowid`+base+` ORDER BY content.lib_id, content.path LIMIT ?`,
+		append(append([]any{}, args...), limit)...)
 	if err != nil {
 		return resp, err
 	}
-	defer rows.Close()
+	var ids []int64
 	for rows.Next() {
-		var lib, vpath, text string
-		var size, mt int64
-		if err := rows.Scan(&lib, &vpath, &size, &mt, &text); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
 			return resp, err
 		}
-		resp.Hits = append(resp.Hits, contentHit{
-			LibID:    lib,
-			Path:     vpath,
-			Name:     BaseVirtual(vpath),
-			Size:     size,
-			ModTime:  mt,
-			Snippets: contentSnippets(text, q),
-		})
+		ids = append(ids, id)
 	}
-	return resp, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return resp, err
+	}
+	hits, err := ix.contentRowsToHits(q, ids, limit)
+	if err != nil {
+		return resp, err
+	}
+	resp.Hits = hits
+	return resp, nil
+}
+
+// searchContentLike 是短查询(<3 字符)的回退:单次扫描取 rowid,再仅加载前 limit 条正文。
+func (ix *Index) searchContentLike(q, libID string, limit int) (contentSearchResp, error) {
+	resp := contentSearchResp{Hits: []contentHit{}, Total: 0, Truncated: false}
+	pattern := "%" + likeEscape(q) + "%"
+	where := `text LIKE ? ESCAPE '\'`
+	args := []any{pattern}
+	if libID != "" {
+		where += " AND lib_id = ?"
+		args = append(args, libID)
+	}
+	rows, err := ix.db.Query(`SELECT rowid FROM content WHERE `+where+
+		` ORDER BY lib_id, path LIMIT `+strconv.Itoa(contentTotalCap+1), args...)
+	if err != nil {
+		return resp, err
+	}
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return resp, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return resp, err
+	}
+	if len(ids) > contentTotalCap {
+		resp.Total = contentTotalCap
+		resp.Truncated = true
+		ids = ids[:contentTotalCap]
+	} else {
+		resp.Total = len(ids)
+	}
+	hits, err := ix.contentRowsToHits(q, ids, limit)
+	if err != nil {
+		return resp, err
+	}
+	resp.Hits = hits
+	return resp, nil
 }
 
 // handleSearchContent GET /api/search/content?q=&lib=&limit=50 — 正文搜索。

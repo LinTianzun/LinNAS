@@ -274,6 +274,8 @@ func (s *Server) fsOp(w http.ResponseWriter, r *http.Request, move bool) {
 		}
 		dstVPath := VirtualPath(destLib, dst)
 		if move {
+			// 移动后源路径不再存在:清除旧路径的缩略图缓存(新路径会按需重建)。
+			s.purgeThumbForTree(srcAbs)
 			merr := os.Rename(srcAbs, dst)
 			if merr != nil {
 				// 跨盘:先复制再删除

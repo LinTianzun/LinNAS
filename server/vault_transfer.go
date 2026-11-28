@@ -29,6 +29,8 @@ func (s *Server) vaultImportOne(vmk []byte, srcAbs, destDirAbs string) (string, 
 			_ = os.RemoveAll(dstDir)
 			return "", err
 		}
+		// 源目录即将被移入保险箱:清掉其下所有文件此前生成的明文缩略图缓存。
+		s.purgeThumbForTree(srcAbs)
 		if err := os.RemoveAll(srcAbs); err != nil {
 			_ = os.RemoveAll(dstDir)
 			return "", err
@@ -55,6 +57,8 @@ func (s *Server) vaultImportOne(vmk []byte, srcAbs, destDirAbs string) (string, 
 		_ = os.Remove(dst)
 		return "", err
 	}
+	// 文件已移入保险箱:清除它在正常 thumbs 目录里的明文缩略图。
+	s.purgeThumbFor(srcAbs)
 	return dst, nil
 }
 

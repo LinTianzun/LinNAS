@@ -118,10 +118,30 @@ func OpenIndex(dataDir string) (*Index, error) {
 		)`,
 		`CREATE TABLE IF NOT EXISTS content_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_content_lib ON content(lib_id)`,
+		// 正文全文索引:FTS5 trigram 分词器,支持中英文子串检索;外部内容表,
+		// 索引不复制正文(text 仍只在 content 表)。trigram 需要查询 ≥3 字符,
+		// 更短的查询由 SearchContent 回退 LIKE。
+		`CREATE VIRTUAL TABLE IF NOT EXISTS content_fts USING fts5(
+			text, content='content', content_rowid='rowid', tokenize='trigram'
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS content_fts_ai AFTER INSERT ON content BEGIN
+			INSERT INTO content_fts(rowid, text) VALUES (new.rowid, new.text);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS content_fts_ad AFTER DELETE ON content BEGIN
+			INSERT INTO content_fts(content_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS content_fts_au AFTER UPDATE ON content BEGIN
+			INSERT INTO content_fts(content_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+			INSERT INTO content_fts(rowid, text) VALUES (new.rowid, new.text);
+		END`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			return nil, err
 		}
+	}
+	// 老库回填:content 已有数据但 FTS 索引为空时,用 rebuild 一次性建立 trigram 索引。
+	if err := ensureContentFTS(db); err != nil {
+		log.Printf("初始化正文全文索引失败(正文检索将回退 LIKE): %v", err)
 	}
 	ix := &Index{db: db}
 	if err := ix.refreshCount(); err != nil {
@@ -136,6 +156,23 @@ func OpenIndex(dataDir string) (*Index, error) {
 		}
 	}
 	return ix, nil
+}
+
+// ensureContentFTS 在正文表已有数据但 FTS 索引为空时回填(老库升级一次性建立)。
+func ensureContentFTS(db *sql.DB) error {
+	var ftsN, contentN int
+	if err := db.QueryRow(`SELECT count(*) FROM content_fts`).Scan(&ftsN); err != nil {
+		return err
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM content`).Scan(&contentN); err != nil {
+		return err
+	}
+	if ftsN == 0 && contentN > 0 {
+		if _, err := db.Exec(`INSERT INTO content_fts(content_fts) VALUES('rebuild')`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // NeedsScan reports whether the index is older than maxAge (or never built).
@@ -156,6 +193,12 @@ func (ix *Index) lastScanText() string {
 }
 
 func (ix *Index) Close() error { return ix.db.Close() }
+
+// Maintain 执行 SQLite 轻量维护:截断 WAL、刷新查询计划统计(housekeeping 周期调用)。
+func (ix *Index) Maintain() {
+	_, _ = ix.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, _ = ix.db.Exec(`PRAGMA optimize`)
+}
 
 // refreshCount recomputes non-dir file count.
 func (ix *Index) refreshCount() error {

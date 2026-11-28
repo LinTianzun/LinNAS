@@ -26,6 +26,16 @@
 
 ## 最近改动
 
+- 2026-11-28 服务端**质量与 Web 性能（第五批，未发布）**：CI 加 `govulncheck ./...` 与 `node --check server/ui/dist/app.js`（`.github/workflows/ci.yml`）；媒体库渲染改 `DocumentFragment` 批量插入（`server/ui/dist/app.js`，减少布局抖动，属 OPT-02 部分优化）。`go build/vet/test` 与 `node --check` 通过。
+
+- 2026-11-28 服务端**可维护性重构（第四批，未发布）**：拆分 `server/security.go`（1557 行）为 `security.go`（645 行，用户/会话）+ 新增 `security_audit.go`（168 行，操作日志与审计中间件）+ `security_share.go`（769 行，分享链接 `Share`/`shareStore`/分享页）。纯移动、行为不变；`go build/vet/test ./...` 全绿。
+
+- 2026-11-28 服务端**稳定性与安全加固（第三批，未发布）**：登录锁定持久化（`lockouts.json`，重启后防爆破仍生效）；SQLite housekeeping `wal_checkpoint(TRUNCATE)`+`optimize`；`/api/` 加 `recoverPanic`（记录堆栈返回 500）；全局安全响应头（nosniff / X-Frame-Options / Referrer-Policy）；`/api/health` 细分 index/ffmpeg/content。新增 `health_test.go`、`TestLockoutPersistsAcrossRestart`；`go build/vet/test ./...` 全绿。
+
+- 2026-11-28 服务端**性能与安全（第二批，未发布）**：① **正文搜索改 FTS5**——`content_fts`（`trigram` 分词）外部内容表 + 触发器同步，≥3 字符走全文索引、<3 回退 LIKE，老库启动 `rebuild` 回填（`index.go`、`content.go`、`content_fts_test.go`）。② **会话 token 哈希落盘**——`sessions.json` 只存 SHA-256，明文不写盘，重启仍按哈希恢复（`security.go`、`TestSessionsFileHasNoPlaintextToken`）。③ **请求日志结构化**——`X-Request-ID` + status/dur/bytes（`api.go`）。`go build/vet/test ./...` 全绿。
+
+- 2026-11-28 服务端**安全与性能优化（第一批，未发布）**：① **保险箱缩略图保密**——导入保险箱（文件/目录）后清除源文件在正常 `thumbs/` 的明文缩略图；缓存改为 `thumbs/<sha1(path)>/<width>_<mtime>.jpg` 分目录，删除/回收站/移动/改名/自动整理同步清除，启动清旧扁平稳略图，housekeeping 清 30 天未访问缓存；新增 `server/thumbs.go`、`server/thumbs_test.go`（含 `TestVaultImportPurgesNormalThumbs`）。② **上传会话回收**（`upload.go` `prune`、`upload_cleanup.go`）+ ③ **优雅退出**（`Shutdown` 30s、`IdleTimeout`）+ ④ **日志轮转**（`logrotate.go`，10MB×3）+ ⑤ **静态资源 gzip/ETag**（`ui_static.go`）。`go build/vet/test ./...` 全绿。
+
 - 2026-11-28 服务端 **1.9.1 键盘操作与保险箱预览**：Web UI 新增成体系键盘快捷键（文件浏览方向键/Home/End/PgUp/PgDn 选择、Shift 扩选、空格预览、`u` 上传、`n` 新建文件夹、`r` 刷新、`v` 切视图、`Alt+←` 上一级；保险箱方向键选择、Enter/空格预览、Delete 删除、Backspace 上一级、`u/n/m/l` 上传/新建/加密迁移/锁定、`e` 导出、`d` 下载；播放器 `j/l` ±10s、`k` 播放暂停、`f` 全屏、`p` 画中画、`n/b` 上下集、`[ ]` 调速；顶栏 `?` 按钮与 `?` 弹出帮助）；**选择交互**：单击选中、`Ctrl/⌘+单击` 切换、`Shift+单击`/`Shift+↑↓` 范围选择、`Ctrl+A` 全选、`Esc`/点空白清空，保险箱支持多选后批量删除/导出；**所有对话框输入框按 Enter 直接确认**（登录/解锁/保险箱密码/输入/分享），Esc 取消；保险箱列表图片/视频显示缩略图（`GET /api/vault/thumb`，解密流→ffmpeg 管道、仅内存缓存、锁定时清空），点击行/缩略图或空格/回车直接预览。新增 `server/vault_thumb.go` 与 `TestVaultThumb`；`go test`/`vet`/`node --check` 与 Playwright 浏览器实测（选择计数、多选删除、回车建目录/解锁、0 控制台错误）通过。版本 1.9.0 → **1.9.1**。
 
 - 2026-11-28 服务端 **1.9.0（M23/M24）隐私保险箱静态加密**：`.lvault` 容器（AES-256-GCM、64KB 分块、512 字节固定头区、AAD 绑定块索引）与 `encryptedFile`（`io.ReaderAt`+`io.ReadSeeker`，Range/视频拖动按需解密）；**信封密钥层**——`vault.json` 改为只保存「口令 KEK 包裹的随机 VMK」、每文件 CEK 用 VMK 包裹，旧 v1 的 `hash`（=明文主密钥）解锁时自动升级清除；**文件名加密**——磁盘名 token、显示名加密存容器头；**一次性迁移** `POST /api/vault/migrate`（先统计后确认）与 Web「加密现有文件」按钮、未加密标记；Windows 保险箱目录自动「隐藏+系统」属性；上传/导入流式加密（不落明文临时文件），旧明文兼容读取。新增 `server/{vault_keystore,vault_paths,vault_transfer,vault_migrate,vault_hide_windows,vault_hide_other}.go` 与 `server/{vault_encryption_test,vault_hide_windows_test}.go`；`go build` / `go vet` / `go test ./...` 全绿，真实二进制隔离实例冒烟（文件名加密、Range、迁移、改密、v1 配置升级、隐藏属性）通过。版本 1.8.5 → **1.9.0**。

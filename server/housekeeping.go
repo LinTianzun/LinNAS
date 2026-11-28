@@ -35,4 +35,16 @@ func (s *Server) runHousekeeping() {
 	if n := pruneVaultSessions(); n > 0 {
 		log.Printf("清理过期保险箱会话: %d 个", n)
 	}
+	// 清理残留的上传会话与临时分片(客户端中断后无人收尾)。
+	if n := s.uploads.prune(24 * time.Hour); n > 0 {
+		log.Printf("清理过期上传会话: %d 个", n)
+	}
+	// 删除长期未访问的缩略图缓存(隐私与体积)。
+	if n := s.purgeStaleThumbs(30 * 24 * time.Hour); n > 0 {
+		log.Printf("清理过期缩略图缓存: %d 项", n)
+	}
+	// SQLite 轻量维护:截断 WAL、刷新查询计划。
+	if s.index != nil {
+		s.index.Maintain()
+	}
 }

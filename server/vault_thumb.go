@@ -77,6 +77,28 @@ func (c *vaultThumbCache) reset() {
 // resetVaultThumbCache 清空内存缩略图(锁定 / 改密码时调用)。
 func resetVaultThumbCache() { vaultThumbs.reset() }
 
+// purgeFor 删除某个保险箱文件的全部内存缩略图条目(key 形如 "abs|mtime|width")。
+func (c *vaultThumbCache) purgeFor(abs string) {
+	prefix := abs + "|"
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept := c.order[:0]
+	for _, k := range c.order {
+		if strings.HasPrefix(k, prefix) {
+			if b, ok := c.items[k]; ok {
+				c.bytes -= len(b)
+				delete(c.items, k)
+			}
+			continue
+		}
+		kept = append(kept, k)
+	}
+	c.order = kept
+}
+
+// purgeVaultThumbFor 删除某保险箱文件的内存缩略图(删除文件时调用)。
+func purgeVaultThumbFor(abs string) { vaultThumbs.purgeFor(abs) }
+
 // handleVaultThumb GET /api/vault/thumb?path=&vt=&w=
 func (s *Server) handleVaultThumb(w http.ResponseWriter, r *http.Request) {
 	vmk, ok := s.vaultRequestKey(w, r)

@@ -112,6 +112,24 @@ func (us *uploadSessionStore) remove(sess *uploadSession) {
 	}
 }
 
+// prune 清理超过 maxAge 仍未收尾的上传会话,并删除其 .part 临时文件。
+// 用于 housekeeping,避免客户端中断后会话与分片永久残留。返回清理数量。
+func (us *uploadSessionStore) prune(maxAge time.Duration) int {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	cutoff := time.Now().Add(-maxAge).Unix()
+	n := 0
+	for id, sess := range us.sessions {
+		if sess.StartedAt > cutoff {
+			continue
+		}
+		delete(us.sessions, id)
+		_ = os.Remove(sess.DestAbs + ".part")
+		n++
+	}
+	return n
+}
+
 // ---- handlers ----
 
 // handleUploadInit creates an upload session.

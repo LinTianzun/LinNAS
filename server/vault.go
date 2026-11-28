@@ -557,6 +557,7 @@ func (s *Server) handleVaultDelete(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := os.RemoveAll(abs); err == nil {
+			purgeVaultThumbFor(abs)
 			count++
 		}
 	}
