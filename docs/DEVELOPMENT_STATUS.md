@@ -26,6 +26,8 @@
 
 ## 最近改动
 
+- 2026-11-29 Android（未发布）**OPT-14 第一步：拆 MainActivity.kt 传输中心**：新增 `MainActivityTransfers.kt`（388 行，16 个 `internal fun MainActivity.*` 扩展函数），`MainActivity.kt` 2611→2242 行；仅把被搬移函数引用到的 14 个成员放宽为 `internal`，逻辑零变更；`:app:testDebugUnitTest` 15/15、`:app:assembleDebug` BUILD SUCCESSFUL。
+
 - 2026-11-29 服务端 **1.9.3**：**媒体库渲染优化（OPT-02）**——非分组媒体网格改为分批渲染（`renderMediaListChunked`，每帧≤80 项，`mediaRenderToken` 防旧循环，替换原一次性全量 `append`），并对条目>200 时给卡片加 `content-visibility:auto` + 实测 `--media-card-h` 的 `contain-intrinsic-size`，让屏幕外卡片跳过布局/绘制；分组模式与小库保持原样。`server/ui/src/11-media-search-devices.js`、`server/ui/dist/style.css`。Playwright 实测（视频 80 项 / 图片 712 项，`virt` 生效、console 0 错误）；`node --check`、`go build/vet/test` 通过。版本 1.9.2→**1.9.3**，已替换重启本机 52700。
 
 - 2026-11-29 服务端（未发布）**Web UI 源码拆分（OPT-13）**：把 285KB 单文件 `server/ui/dist/app.js`（5855 行）按 banner 边界拆为 `server/ui/src/01-core.js … 13-init.js` 共 13 个模块；新增 `scripts/build-ui.ps1` 零依赖拼接（按文件名顺序拼回单文件，**字节等价**、`node --check` 通过），`release.ps1` 在 `go build` 前自动执行；Go 仍 `//go:embed ui`，运行/发布不变。

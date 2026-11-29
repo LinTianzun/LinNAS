@@ -342,7 +342,7 @@ Web UI 目前无 CSP、`X-Frame-Options`、`Referrer-Policy`。加 CSP 时注意
 | OPT-22 Android 传输/离线单测 | 🚧 部分完成（2026-11-29） | 离线下载协议层已有 `OfflineDownloadProtocolTest`（6 例）；`TransferService` / `OfflineDownloader` 状态机的 JVM 测试需 Robolectric 或设备，未纳入本轮 |
 | OPT-02 媒体库虚拟化 | ✅ 已完成（2026-11-29） | 非分组模式 `renderMediaGrid` 改**分批渲染**（`renderMediaListChunked`，每帧≤80 项、`mediaRenderToken` 防旧循环，替换原一次性全量 append）+ 条目>200 时卡片 `content-visibility:auto` / `contain-intrinsic-size`（实测 `--media-card-h`）跳过屏外布局与绘制；分组模式保持原样。`server/ui/src/11-media-search-devices.js`、`server/ui/dist/style.css` |
 | OPT-13 app.js 拆分 | ✅ 已完成（2026-11-29，保守零依赖方案） | `server/ui/dist/app.js`（5855 行 / 285KB）按 banner 边界拆为 `server/ui/src/01-core.js … 13-init.js` 共 13 个模块；新增 `scripts/build-ui.ps1` 按文件名顺序拼接回单文件（与拆分前**字节等价**，`node --check` 通过），`release.ps1` 在 `go build` 前自动调用；Go 仍 `//go:embed ui`，运行/发布不变 |
-| OPT-14 拆 MainActivity | ⏳ 待开始（Sprint 3） | 渐进拆分；2026-11-29 已顺带将设置页按语义分组重排（activity_main.xml + setupSettings/bindSettings），未做文件级拆分 |
+| OPT-14 拆 MainActivity | 🚧 部分完成（2026-11-29 第一步） | 第一步已把「传输中心」抽到新文件 `MainActivityTransfers.kt`（388 行，16 个 `internal fun MainActivity.xxx()` 扩展函数：openTransferFile/playOffline/exportOffline/copyToDownloadTree/mimeOf/refreshTransfers/renderUploads/renderOffline/renderDownloads/deleteLocalUri/fileProviderToFile/confirmDeleteDownload/confirmRemoveOffline/enqueueUpload/queryName/querySize）；`MainActivity.kt` 2611→2242 行；仅把被引用到的 14 个成员放宽为 `internal`，纯搬移、单测 15/15。后续继续拆媒体/设置/连接等 |
 
 验证：全部批次 `go build ./...`、`go vet ./...`、`go test ./...` 均通过；新增测试 `server/thumbs_test.go`、`server/ui_static_test.go`、`server/content_fts_test.go`、`server/health_test.go` 及正文搜索基准 `server/content_bench_test.go`。
 
