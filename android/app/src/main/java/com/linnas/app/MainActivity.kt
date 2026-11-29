@@ -2,7 +2,6 @@ package com.linnas.app
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
@@ -69,33 +68,33 @@ class MainActivity : AppCompatActivity() {
     internal var curPath: String = ""                    // "" = 存储库根
     internal val crumbs = mutableListOf<Pair<String, String>>() // label -> vpath
     internal var allRows: List<ListRow> = emptyList()
-    private var currentTab = R.id.tab_files
+    internal var currentTab = R.id.tab_files
     internal var serverVersion = ""
-    private var mediaType = "video"
+    internal var mediaType = "video"
     internal var mediaAll: List<Entry> = emptyList()   // P2:媒体页当前列表(播放列表来源)
 
     // 视图
     internal lateinit var connDot: View
     internal lateinit var connText: TextView
-    private lateinit var crumbsBar: LinearLayout
+    internal lateinit var crumbsBar: LinearLayout
     private lateinit var fileList: RecyclerView
     private lateinit var fileGrid: RecyclerView
-    private lateinit var filesEmpty: View
+    internal lateinit var filesEmpty: View
     private lateinit var diskInfo: TextView
     private lateinit var gridAdapter: FileGridAdapter
     internal var disksList: List<DiskInfo> = emptyList()
     private var viewMode = "list"
-    private var sortKey = "name"
-    private var sortAsc = true
+    internal var sortKey = "name"
+    internal var sortAsc = true
     // v1.8.0 文件列表筛选(类型/大小/时间)
-    private var typeFilter = "all"   // all/dir/video/image/audio/archive/other
-    private var sizeFilter = "all"   // all/lt10m/b10_100m/b100m_1g/gt1g
-    private var timeFilter = "all"   // all/today/7d/30d
+    internal var typeFilter = "all"   // all/dir/video/image/audio/archive/other
+    internal var sizeFilter = "all"   // all/lt10m/b10_100m/b100m_1g/gt1g
+    internal var timeFilter = "all"   // all/today/7d/30d
     private var globalSearch = false
     private var searchSeq = 0
     internal lateinit var downloadList: LinearLayout
     internal lateinit var downloadEmpty: View
-    private lateinit var searchInput: TextInputEditText
+    internal lateinit var searchInput: TextInputEditText
     private lateinit var mediaGrid: RecyclerView
     internal lateinit var mediaEmpty: View
     internal lateinit var mediaPath: TextView
@@ -162,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun canWrite(): Boolean = ServerConfig.sessionRole != "viewer"
+    internal fun canWrite(): Boolean = ServerConfig.sessionRole != "viewer"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(ThemeStore.styleRes(this))
@@ -323,170 +322,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
-
-    // ---------- 导航 ----------
-
-    private fun setupBottomNav() {
-        val nav = findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNav)
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        val csl = ColorStateList(states, intArrayOf(ThemeColors.primary(this), ThemeColors.textDim(this)))
-        nav.itemIconTintList = csl
-        nav.itemTextColor = csl
-        nav.setOnItemSelectedListener { item ->
-            currentTab = item.itemId
-            UiPrefs.setLastTab(this, item.itemId)
-            findViewById<View>(R.id.pageFiles).visibility = if (item.itemId == R.id.tab_files) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.pageMedia).visibility = if (item.itemId == R.id.tab_media) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.pageTransfers).visibility = if (item.itemId == R.id.tab_transfers) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.pageSettings).visibility = if (item.itemId == R.id.tab_settings) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.fabUpload).visibility =
-                if (item.itemId == R.id.tab_files && canWrite()) View.VISIBLE else View.GONE
-            when (item.itemId) {
-                R.id.tab_media -> loadMedia(mediaType)
-                R.id.tab_transfers -> { refreshTransfers(); updateBackupStatus() }
-                R.id.tab_settings -> bindSettings()
-            }
-            true
-        }
-        restoreTab()
-    }
-
-    /** 主题切换会 recreate 重建 Activity:恢复上次所在的 tab,而不是回到文件页。 */
-    private fun restoreTab() {
-        val id = UiPrefs.lastTab(this)
-        if (id == R.id.tab_files) return
-        findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNav)
-            .selectedItemId = id
-    }
-
-    /** 切到底部导航 tab:0 文件 / 1 媒体 / 2 传输 / 3 设置。 */
-    private fun selectTab(index: Int) {
-        val id = intArrayOf(R.id.tab_files, R.id.tab_media, R.id.tab_transfers, R.id.tab_settings)[index]
-        findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNav)
-            .selectedItemId = id
-    }
-
-    private fun handleBack() {
-        // 媒体页文件夹模式:先在目录树里返回上一级
-        if (currentTab == R.id.tab_media && mediaFolderBack()) return
-        if (currentTab != R.id.tab_files) {
-            (findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNav))
-                .selectedItemId = R.id.tab_files
-            return
-        }
-        when {
-            curPath.isEmpty() -> { moveTaskToBack(true) }
-            crumbs.size > 1 -> navigateTo(crumbs[crumbs.size - 2].second)
-            else -> showRoot()
-        }
-    }
-
-    private fun navigateTo(vpath: String) {
-        if (vpath.isEmpty()) { showRoot(); return }
-        val idx = crumbs.indexOfFirst { it.second == vpath }
-        if (idx >= 0) while (crumbs.size > idx + 1) crumbs.removeAt(crumbs.size - 1)
-        curPath = vpath
-        loadDir()
-    }
-
-    internal fun loadDir() {
-        val path = curPath
-        if (path.isEmpty()) { showRoot(); return }
-        lifecycleScope.launch {
-            try {
-                val resp = withContext(Dispatchers.IO) { client.ls(path) }
-                withContext(Dispatchers.Main) {
-                    allRows = resp.entries.map { ListRow.FileRow(it) }
-                    filterFiles()
-                    filesEmpty.visibility = if (resp.entries.isEmpty()) View.VISIBLE else View.GONE
-                    renderCrumbs()
-                }
-            } catch (e: Exception) {
-                toast("加载失败: ${e.message}")
-            }
-        }
-    }
-
-    private fun filterFiles() {
-        val raw = searchInput.text?.toString()?.trim().orEmpty()
-        val q = raw.lowercase()
-        if (q.length >= 2) FavoritesStore.addSearch(this, raw)
-        val byQuery = if (q.isEmpty()) allRows else allRows.filter {
-            when (it) {
-                is ListRow.Lib -> it.lib.name.lowercase().contains(q)
-                is ListRow.FileRow -> it.e.name.lowercase().contains(q)
-            }
-        }
-        applyAndSubmit(byQuery.filter { rowMatchesFilters(it) })
-        runCatching {
-            findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSort)
-                .text = sortLabelText()
-        }
-    }
-
-        /** v1.8.0 类型 / 大小 / 时间筛选(委托 FileFilters 纯函数,便于单测)。 */
-    private fun rowMatchesFilters(row: ListRow): Boolean {
-        if (row !is ListRow.FileRow) return true
-        return FileFilters.matches(row.e, typeFilter, sizeFilter, timeFilter, System.currentTimeMillis())
-    }
-
-    private fun hasActiveFilter(): Boolean =
-        typeFilter != "all" || sizeFilter != "all" || timeFilter != "all"
-
-    private fun sortLabelText(): String {
-        val k = when (sortKey) { "size" -> "大小"; "mtime" -> "时间"; else -> "名称" }
-        val base = k + (if (sortAsc) " ↑" else " ↓")
-        return if (hasActiveFilter()) "$base ·筛" else base
-    }
-
-    /** v1.8.0:媒体库按父文件夹分组(库根用库名,子目录用目录名)。 */
-    private fun groupByFolder(entries: List<Entry>): List<Pair<String, List<Entry>>> {
-        val map = LinkedHashMap<String, MutableList<Entry>>()
-        for (e in entries) {
-            val vp = e.vpath ?: ""
-            val parent = if (vp.isBlank()) "" else vp.substringBeforeLast('/', "")
-            val label = libs.firstOrNull { parent == "/" + it.id }?.name
-                ?: parent.substringAfterLast('/').ifBlank { "根目录" }
-            map.getOrPut(label) { mutableListOf() }.add(e)
-        }
-        return map.map { it.key to (it.value as List<Entry>) }
-    }
-
-    internal fun renderCrumbs() {
-        crumbsBar.removeAllViews()
-        if (crumbs.isEmpty()) {
-            crumbsBar.addView(chip("存储库", true) { showRoot() })
-            return
-        }
-        crumbs.forEachIndexed { i, (label, vp) ->
-            if (i > 0) {
-                val sep = TextView(this).apply {
-                    text = "/"
-                    setTextColor(ThemeColors.outline(this@MainActivity))
-                    textSize = 12f
-                    setPadding(dp(2), 0, dp(2), 0)
-                }
-                crumbsBar.addView(sep)
-            }
-            crumbsBar.addView(chip(label, i == crumbs.size - 1) { navigateTo(vp) })
-        }
-    }
-
-    private fun chip(label: String, active: Boolean, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            setTextColor(
-                if (active) ThemeColors.primary(this@MainActivity)
-                else ThemeColors.textDim(this@MainActivity)
-            )
-            textSize = 13f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            maxWidth = dp(150)
-            setPadding(dp(11), dp(6), dp(11), dp(6))
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-            setOnClickListener { onClick() }
-        }
 
     // ---------- 行操作 ----------
 
@@ -1611,7 +1446,7 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 

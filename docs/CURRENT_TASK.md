@@ -4,7 +4,7 @@
 
 ## 进行中
 
-- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 四步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`、设置区→`MainActivitySettings.kt`、连接区→`MainActivityConnection.kt`；`MainActivity.kt` 2611→1624 行），单测/构建通过。后续：OPT-14 第五步（文件浏览/行操作区）+ OPT-22 传输单测。
+- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 五步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`、设置区→`MainActivitySettings.kt`、连接区→`MainActivityConnection.kt`、文件浏览区→`MainActivityBrowse.kt`；`MainActivity.kt` 2611→1459 行），单测/构建通过。后续：OPT-14 第六步（行操作区，耦合最深）+ OPT-22 传输单测。
 
 ## 下一步（待办）
 
