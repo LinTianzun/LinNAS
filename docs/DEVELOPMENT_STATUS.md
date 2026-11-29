@@ -26,6 +26,8 @@
 
 ## 最近改动
 
+- 2026-11-29 服务端（未发布）**Web UI 源码拆分（OPT-13）**：把 285KB 单文件 `server/ui/dist/app.js`（5855 行）按 banner 边界拆为 `server/ui/src/01-core.js … 13-init.js` 共 13 个模块；新增 `scripts/build-ui.ps1` 零依赖拼接（按文件名顺序拼回单文件，**字节等价**、`node --check` 通过），`release.ps1` 在 `go build` 前自动执行；Go 仍 `//go:embed ui`，运行/发布不变。
+
 - 2026-11-29 Android **1.8.17**（vc26）**设置页语义分组 + 保险箱缩略图更稳**：设置页从「单卡 15 项平铺」改为四组——服务器与安全 / 内容与服务 / 高级管理（默认收起可展开）/ 外观·关于，保留全部入口 id 与管理员可见性；保险箱列表图片/视频缩略图改为先占位后加载、失败回退类型图标，禁用磁盘缓存（解密明文不落盘）并记录失败日志。`assembleDebug`/`assembleRelease` 与单测 15/15 通过。
 
 - 2026-11-29 服务端 **1.9.2**：**修复「服务端暂不支持在线检查版本更新」**。根因：通过启动文件夹（VBS，`sh.Run "<exe>" -tray`）自启时，进程工作目录常是 `System32` 等，而 `releaseDir()` 只按 cwd 相对路径（`./release`、`../release`）与 `exe同级/release` 查找；`linNas-server.exe` 位于 `server/` 且 `server/release` 不存在，故找不到仓库根的 `release/`，`GET /api/app/version` 返回 404，客户端把任意 404 显示为「服务端暂不支持在线更新检查」。修复：`releaseDir()` 新增「exe 上一级 `release`」与「exe 同级」候选（不再依赖 cwd）；自启脚本显式 `sh.CurrentDirectory = exe 所在目录`。客户端 404 分支改为优先显示服务端返回的具体原因（如「服务端无可用更新包…」）。新增 `TestReadAppVersionFromJSONThenAPKFallback`、扩充自启脚本断言。版本 1.9.1 → **1.9.2**。

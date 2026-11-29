@@ -115,6 +115,11 @@ $stagedArtifacts = @($artifacts | ForEach-Object { Join-Path $stageDir (Split-Pa
 
 try {
     if (-not $AndroidOnly) {
+        # OPT-13: rebuild server/ui/dist/app.js from server/ui/src modules before embedding.
+        & (Join-Path $PSScriptRoot 'build-ui.ps1')
+        if ($LASTEXITCODE -ne 0) {
+            throw "build-ui.ps1 failed."
+        }
         Push-Location $serverDir
         try {
             & go test ./...

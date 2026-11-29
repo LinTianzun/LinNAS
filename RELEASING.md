@@ -36,13 +36,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1
 - Android：`linNas-<Android版本>-debug.apk`
 - 两种产物都会附带同名的 `.sha256` 校验和文件。
 
-如果 Gradle Wrapper 无法下载所需版本，可指定本机已安装的 Gradle：
-
-```powershell
+如果 Gradle Wrapper 无法下载所需版本，可指定本机已安装的 Gradle：```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -GradleCommand "C:\path\to\gradle.bat"
 ```
 
 `scripts/release.ps1` 默认产出 **debug** 签名 APK（适合直接安装测试），不是正式生产签名包；正式发布请用 `-Release` 出签名包，或用下面的标签工作流。
+
+### Web UI 源码与构建（OPT-13）
+
+`server/ui/dist/app.js` 是内嵌产物；源码已按功能拆到 `server/ui/src/01-core.js … 13-init.js` 多个模块。修改界面后，先把模块拼接回单文件，再 `go build`（`release.ps1` 已自动执行这一步）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\build-ui.ps1
+```
+
+拼接结果与拆分前的单文件字节等价，不需要 Node / esbuild。开发时也可用 `linNas-server.exe -ui-dir server/ui/dist` 直接读磁盘，免重新构建。
 
 ## 本地一键出签名包
 
