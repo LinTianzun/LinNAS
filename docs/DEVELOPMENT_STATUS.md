@@ -7,7 +7,7 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Windows 服务端 | 1.9.1 | `server/config.go` 的 `const Version` |
+| Windows 服务端 | 1.9.2 | `server/config.go` 的 `const Version` |
 | Android 客户端 | 1.8.16（versionCode 25） | `android/app/build.gradle.kts` |
 
 ## 里程碑进度
@@ -26,9 +26,11 @@
 
 ## 最近改动
 
+- 2026-11-29 服务端 **1.9.2**：**修复「服务端暂不支持在线检查版本更新」**。根因：通过启动文件夹（VBS，`sh.Run "<exe>" -tray`）自启时，进程工作目录常是 `System32` 等，而 `releaseDir()` 只按 cwd 相对路径（`./release`、`../release`）与 `exe同级/release` 查找；`linNas-server.exe` 位于 `server/` 且 `server/release` 不存在，故找不到仓库根的 `release/`，`GET /api/app/version` 返回 404，客户端把任意 404 显示为「服务端暂不支持在线更新检查」。修复：`releaseDir()` 新增「exe 上一级 `release`」与「exe 同级」候选（不再依赖 cwd）；自启脚本显式 `sh.CurrentDirectory = exe 所在目录`。客户端 404 分支改为优先显示服务端返回的具体原因（如「服务端无可用更新包…」）。新增 `TestReadAppVersionFromJSONThenAPKFallback`、扩充自启脚本断言。版本 1.9.1 → **1.9.2**。
+
 - 2026-11-29 服务端**优化计划收尾（第六批，未发布）**：① **缩略图生成调度（OPT-03）**——新增 `server/thumbgen.go`：全进程 `ffmpeg` 并发上限 2 + 同一 key 并发去重 + 失败结果 5 分钟缓存，普通缩略图（`media.go`）与保险箱缩略图（`vault_thumb.go`）共用；② **后台重任务 IO 限流（OPT-10）**——新增 `server/iolimiter.go`（`ioSlots=2` 令牌桶），内容抽取、索引扫描/对账、校验巡检在逐文件循环内 `Acquire`，`/api/health` 暴露 `io` 排队统计；③ **路由/权限清单测试（OPT-15）**——`/api/` 路由集中到 `server/routes.go` 的 `apiRoutes()` 表，新增 `route_test.go` 枚举校验每条路由鉴权覆盖，新增接口漏鉴权会被测试拒绝；④ 补 `index_maintain_test.go`、`index_search_test.go`、`logging_test.go`；⑤ **Android 图片磁盘缓存（OPT-23）**——`LinNasHttp.kt` 为 Coil 单独配 64MiB 磁盘缓存 OkHttp（仅图片走缓存，API/上传/下载/播放不走），`LinNasApp` 初始化；⑥ **APK 体积（OPT-24）**——`isShrinkResources=true`。`go build/vet/test ./...`、`node --check` 全绿；Android `:app:testDebugUnitTest` 15/15、`:app:assembleDebug` 与 `:app:assembleRelease`（R8 + 资源压缩）均 BUILD SUCCESSFUL。
 
-- 2026-11-29 Android **1.8.16**（vc25，M26）**保险箱体验修复**：① **点击查看**——保险箱内点图片改用应用内图片浏览器（同目录左右滑动），音视频仍走播放器，其他类型不再「一点就下载」而给出明确「下载到手机」入口；② **正常下载**——保险箱行「⋯」菜单新增「下载到手机」，主文件列表「⋯」菜单在「打包下载(ZIP)」之外新增普通「下载」（单文件直下）；③ **缩略图**——保险箱列表为图片/视频显示解密后缩略图（`GET /api/vault/thumb`，失败回退类型图标）；④ **移入保险箱**——主文件列表「⋯」菜单新增「移入保险箱」（移动语义，未解锁先弹密码解锁）。`:app:testDebugUnitTest` 15/15、assembleDebug / assembleRelease 通过。
+- 2026-11-29 Android **1.8.16**（vc25，M26）**保险箱体验修复**：① **点击查看**——保险箱内点图片改用应用内图片浏览器（同目录左右滑动），音视频仍走播放器，其他类型点一下不再自动下载（下载仍可在「⋯」菜单进行）；② **正常下载**——保险箱行「⋯」菜单新增「下载到手机」，主文件列表「⋯」菜单在「打包下载(ZIP)」之外新增普通「下载」（单文件直下）；③ **缩略图**——保险箱列表为图片/视频显示解密后缩略图（`GET /api/vault/thumb`，失败回退类型图标）；④ **移入保险箱**——主文件列表「⋯」菜单新增「移入保险箱」（移动语义，未解锁先弹密码解锁）。`:app:testDebugUnitTest` 15/15、assembleDebug / assembleRelease 通过。
 
 - 2026-11-28 服务端**质量与 Web 性能（第五批，未发布）**：CI 加 `govulncheck ./...` 与 `node --check server/ui/dist/app.js`（`.github/workflows/ci.yml`）；媒体库渲染改 `DocumentFragment` 批量插入（`server/ui/dist/app.js`，减少布局抖动，属 OPT-02 部分优化）。`go build/vet/test` 与 `node --check` 通过。
 

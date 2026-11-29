@@ -28,7 +28,15 @@ func releaseDir() string {
 	}
 	var candidates []string
 	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "release"))
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "release"),
+			// 开发 / 便携布局:exe 位于 server/ 下、release 在仓库根(上一级);
+			// 开机自启时进程工作目录常是 System32 等,不能只靠 cwd 相对路径。
+			filepath.Join(exeDir, "..", "release"),
+			// 兜底:个别便携打包把 android-version.json / APK 直接放在 exe 同级。
+			exeDir,
+		)
 	}
 	if wd, err := os.Getwd(); err == nil {
 		candidates = append(candidates,

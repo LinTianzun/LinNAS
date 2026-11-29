@@ -4,7 +4,7 @@
 
 ## 进行中
 
-- 优化计划第六批（OPT-03 缩略图调度 / OPT-10 后台 IO 限流 / OPT-15 路由权限测试 / OPT-23 图片磁盘缓存 / OPT-24 APK 体积）与 Android **1.8.16 保险箱体验修复**已完成、`go build/vet/test` 与 Android 单测/构建通过，待提交（详见 TASK_HISTORY M27/M26）。
+- **1.9.2**（服务端）+ **1.8.16**（Android）已就绪、测试通过，待部署/提交：服务端修复「开机自启导致在线更新检查 404」；Android 保险箱体验修复（见 TASK_HISTORY M28/M27/M26）。
 
 ## 下一步（待办）
 
@@ -21,8 +21,8 @@
 
 ## 最近完成
 
-- 2026-11-29 服务端**优化计划收尾第六批**（未发布）：OPT-03 缩略图调度（`server/thumbgen.go`，ffmpeg 并发≤2 + 同 key 去重 + 失败 5 分钟缓存，普通/保险箱共用）、OPT-10 后台重任务 IO 限流（`server/iolimiter.go`，ioSlots=2，内容抽取/索引扫描/对账/巡检逐文件 Acquire，`/api/health` 暴露 io 统计）、OPT-15 路由权限清单测试（`server/routes.go` + `route_test.go`）、补 `index_maintain_test`/`index_search_test`/`logging_test`；`go build/vet/test`、`node --check` 全绿。
-- 2026-11-29 Android **1.8.16**（vc25）保险箱体验修复：点图片改应用内看图（同目录滑动）、音视频仍播放器、其他类型弹「下载到手机」；保险箱与主文件列表「⋯」新增普通单文件「下载」（保留打包 ZIP）；保险箱列表图片/视频显示解密缩略图（`GET /api/vault/thumb`）；主文件列表「⋯」新增「移入保险箱」（移动语义、未解锁先密码解锁）。单测 15/15、assembleDebug/assembleRelease 通过。
+- 2026-11-29 服务端 **1.9.2 在线更新定位修复**：自启（VBS）进程 cwd 常为 System32，`releaseDir()` 仅按 cwd 相对路径找不到仓库根 `release/`，`/api/app/version` 返回 404 → 客户端显示「服务端暂不支持在线更新检查」。现按 exe 相对位置查找 release 目录、自启脚本显式设置工作目录；客户端 404 优先显示服务端原因。
+- 2026-11-29 Android **1.8.16**（vc25）保险箱体验修复：点图片改应用内看图（同目录滑动）、音视频仍播放器、其他类型点一下不再自动下载（下载仍在「⋯」菜单）；保险箱与主文件列表「⋯」新增普通单文件「下载」（保留打包 ZIP）；保险箱列表图片/视频显示解密缩略图（`GET /api/vault/thumb`，且对 `/api/vault/` 强制 no-store 不落盘）；主文件列表「⋯」新增「移入保险箱」（移动语义、未解锁先密码解锁）。单测 15/15、assembleDebug/assembleRelease 通过。
 
 - 2026-11-28 服务端 **1.9.1 键盘操作与保险箱预览**：Web UI 新增成体系键盘快捷键（文件浏览方向键/Home/End/PgUp/PgDn 选择 + Shift 扩选 + 空格预览 + `u` 上传 / `n` 新建文件夹 / `r` 刷新 / `v` 切视图 / `Alt+←` 上一级；保险箱方向键选择 + Enter/空格预览 + Delete/Backspace + `u/n/m/l` 上传/新建/加密迁移/锁定 + `e` 导出 / `d` 下载；播放器 `j/l` ±10s、`k` 播放暂停、`f` 全屏、`p` 画中画、`n/b` 上下集、`[ ]` 调速；顶栏 `?` 与帮助弹窗）；保险箱列表图片/视频显示缩略图（`GET /api/vault/thumb`，解密流→ffmpeg 管道、仅内存缓存、锁定时清空），点击行/缩略图或按空格/回车直接预览。新增 `server/vault_thumb.go`、`TestVaultThumb`；`go test`/`vet`/`node --check` 与 Playwright 浏览器实测通过；版本 1.9.0 → **1.9.1**。
 

@@ -424,7 +424,13 @@ class VersionCheckActivity : ScreenScaffold() {
         http.newCall(req).execute().use { resp ->
             val body = resp.body?.string() ?: ""
             when {
-                resp.code == 404 -> throw ApiException("服务端暂不支持在线更新检查")
+                resp.code == 404 -> {
+                    // 404 常见于「服务端没有可提供的更新包」,优先显示服务端返回的具体原因。
+                    val reason = try { JSONObject(body).optString("error") } catch (_: Exception) { "" }
+                    throw ApiException(
+                        if (reason.isNotBlank()) "服务端无可用更新包:$reason" else "服务端暂不支持在线更新检查"
+                    )
+                }
                 resp.code == 401 -> throw ApiException("登录状态已失效,请重新登录")
                 !resp.isSuccessful -> throw ApiException("检查更新失败(HTTP ${resp.code})")
             }

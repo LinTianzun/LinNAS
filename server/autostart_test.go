@@ -22,6 +22,11 @@ func TestAutostartScriptRoundTrip(t *testing.T) {
 	if !strings.Contains(script, `"""`+exe+`""`) {
 		t.Fatalf("脚本未按 VBS 规则转义引号: %q", script)
 	}
+	// 显式设置工作目录:否则通过启动文件夹(VBS)启动时 cwd 可能是 System32,
+	// 服务端找不到相对路径的 release/,在线更新检查会 404。
+	if !strings.Contains(script, "CurrentDirectory") {
+		t.Fatalf("脚本应显式设置工作目录: %q", script)
+	}
 }
 
 func TestAutostartExeFromScriptLegacy(t *testing.T) {

@@ -467,17 +467,8 @@ class VaultActivity : AppCompatActivity() {
                     putExtra(PlayerActivity.EXTRA_TITLE, e.name)
                 })
             }
-            // 其余类型没有内置查看器:不偷偷下载,给出明确的「下载到手机」入口。
-            else -> {
-                val sheet = Sheet(this, e.name, "该类型无法在应用内直接预览,可下载后用其他应用打开。")
-                sheet.row(R.drawable.ic_download, "下载到手机") {
-                    sheet.dismiss()
-                    Downloads.enqueue(this, client.vaultRawUrl(token, rel, download = true), e.name)
-                    toast("开始下载 ${e.name}")
-                }
-                sheet.tonal("取消") { sheet.dismiss() }
-                sheet.show()
-            }
+            // 其余类型没有内置查看器:不自动下载(下载走「⋯」菜单,由用户自己决定),仅提示。
+            else -> toast("该类型暂不支持预览，可在「⋯」菜单中下载")
         }
     }
 

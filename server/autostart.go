@@ -52,7 +52,11 @@ func autostartExe() string {
 //
 // 运行时传给 CreateProcess 的才是 "C:\path\linNas-server.exe" -tray
 func autostartScript(exe string) string {
+	dir := filepath.Dir(exe)
 	return "Set sh = CreateObject(\"WScript.Shell\")\r\n" +
+		// 显式设置工作目录为 exe 所在目录:VBS 默认工作目录常是 System32,
+		// 会导致服务端找不到相对路径的 release/ 等目录(在线更新检查因此 404)。
+		"sh.CurrentDirectory = \"" + dir + "\"\r\n" +
 		"sh.Run \"\"\"" + exe + "\"\" -tray\", 0, False\r\n"
 }
 
