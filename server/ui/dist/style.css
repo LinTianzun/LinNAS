@@ -1642,3 +1642,12 @@ dialog.wide { width: min(94vw, 600px); }
 
 
 
+
+/* ============================================================ OPT-02 媒体库虚拟渲染 */
+/* 非分组模式下,媒体卡片用 content-visibility:auto 跳过屏幕外的布局与绘制,
+   contain-intrinsic-size 用实测卡片高度(--media-card-h, 由 JS 首次渲染后写入)
+   占位,避免滚动条抖动;浏览器不支持时该属性被忽略,行为与原来一致。 */
+.file-list.grid.virt .frow {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--media-card-h, 220px);
+}

@@ -4,7 +4,7 @@
 
 ## 进行中
 
-- **服务端 1.9.2**（在线更新定位修复）+ **Android 1.8.17**（设置页语义分组 + 保险箱缩略图更稳）已就绪、构建测试通过，待部署/提交（详见 TASK_HISTORY M29/M28）。
+- **服务端 1.9.3**（OPT-02 媒体库分批渲染 + 屏外跳过渲染）已完成、Playwright 实测通过并已替换重启本机 52700；待提交。后续继续 OPT-14（渐进拆 MainActivity.kt）/ OPT-22（传输单测）。
 
 ## 下一步（待办）
 
@@ -21,6 +21,7 @@
 
 ## 最近完成
 
+- 2026-11-29 服务端 **1.9.3 媒体库渲染优化（OPT-02）**：非分组网格分批渲染（`renderMediaListChunked`，每帧≤80 项）+ 条目>200 时 `content-visibility:auto`/`contain-intrinsic-size` 跳过屏外布局绘制；分组模式保持原样。Playwright 实测视频 80 项(virt=false)/图片 712 项(virt=true, cardH=211px)/分组 18 组且 virt=false、0 控制台错误；已替换重启 52700 到 1.9.3。
 - 2026-11-29 **Web UI 源码拆分（OPT-13）**：`server/ui/src/01-core.js … 13-init.js` 13 个模块 + `scripts/build-ui.ps1` 零依赖拼接（字节等价，`release.ps1` 自动调用），`server/ui/dist/app.js` 产物不变。
 - 2026-11-29 Android **1.8.17**（vc26）设置页语义分组（服务器与安全 / 内容与服务 / 高级管理可折叠 / 外观·关于）+ 保险箱缩略图更稳（先占位后加载、失败回退图标、禁磁盘缓存、失败日志）。单测 15/15、assembleDebug/Release 通过。
 - 2026-11-29 服务端 **1.9.2 在线更新定位修复**：自启（VBS）进程 cwd 常为 System32，`releaseDir()` 仅按 cwd 相对路径找不到仓库根 `release/`，`/api/app/version` 返回 404 → 客户端显示「服务端暂不支持在线更新检查」。现按 exe 相对位置查找 release 目录、自启脚本显式设置工作目录；客户端 404 优先显示服务端原因。

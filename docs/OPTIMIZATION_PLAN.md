@@ -340,7 +340,7 @@ Web UI 目前无 CSP、`X-Frame-Options`、`Referrer-Policy`。加 CSP 时注意
 | OPT-23 Android 图片磁盘缓存 | ✅ 已完成（2026-11-29） | `LinNasHttp.kt` 为 Coil 单独配 64MiB 磁盘缓存 OkHttp（仅图片走缓存，API/上传/下载/播放不走），`LinNasApp` 调 `LinNasHttp.init` |
 | OPT-24 APK 体积 | ✅ 已完成（2026-11-29） | `isShrinkResources=true`（R8 已开）；`assembleRelease` BUILD SUCCESSFUL，release APK ≈4.56 MB |
 | OPT-22 Android 传输/离线单测 | 🚧 部分完成（2026-11-29） | 离线下载协议层已有 `OfflineDownloadProtocolTest`（6 例）；`TransferService` / `OfflineDownloader` 状态机的 JVM 测试需 Robolectric 或设备，未纳入本轮 |
-| OPT-02 媒体库虚拟化 | 🚧 部分完成（2026-11-28） | `renderMediaGrid` 改 `DocumentFragment` 批量插入（分组/非分组都一次性挂载，降低逐节点布局抖动）；真正虚拟列表（只渲染可视区）待做 |
+| OPT-02 媒体库虚拟化 | ✅ 已完成（2026-11-29） | 非分组模式 `renderMediaGrid` 改**分批渲染**（`renderMediaListChunked`，每帧≤80 项、`mediaRenderToken` 防旧循环，替换原一次性全量 append）+ 条目>200 时卡片 `content-visibility:auto` / `contain-intrinsic-size`（实测 `--media-card-h`）跳过屏外布局与绘制；分组模式保持原样。`server/ui/src/11-media-search-devices.js`、`server/ui/dist/style.css` |
 | OPT-13 app.js 拆分 | ✅ 已完成（2026-11-29，保守零依赖方案） | `server/ui/dist/app.js`（5855 行 / 285KB）按 banner 边界拆为 `server/ui/src/01-core.js … 13-init.js` 共 13 个模块；新增 `scripts/build-ui.ps1` 按文件名顺序拼接回单文件（与拆分前**字节等价**，`node --check` 通过），`release.ps1` 在 `go build` 前自动调用；Go 仍 `//go:embed ui`，运行/发布不变 |
 | OPT-14 拆 MainActivity | ⏳ 待开始（Sprint 3） | 渐进拆分；2026-11-29 已顺带将设置页按语义分组重排（activity_main.xml + setupSettings/bindSettings），未做文件级拆分 |
 

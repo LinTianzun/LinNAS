@@ -14,6 +14,9 @@ $("#btn-media-more").onclick = () => loadMedia(false, true);
 // 避免用户必须点「加载更多」才能看到同一文件夹里后面的图片。
 const MEDIA_PAGE_SIZE = 500;
 const MEDIA_AUTO_CAP = 2000; // 自动加载上限,防止超大库一次渲染过多卡片
+// OPT-02: 非分组模式下分批渲染(每帧最多这么多行),避免一次性构建 2000 张卡片造成长任务。
+const MEDIA_RENDER_CHUNK = 80;
+let mediaRenderToken = 0;
 let mediaLoadSeq = 0;
 
 async function loadMedia(reset, manual) {
@@ -64,10 +67,36 @@ window.addEventListener("resize", () => {
   }, 120);
 });
 
+/**
+ * OPT-02: 非分组媒体网格分批渲染。
+ * 每帧只追加 MEDIA_RENDER_CHUNK 行,首屏很快可交互;剩余行在后续帧补齐(渲染总结果与一次性
+ * 渲染一致,不改变可见项/行为)。配合 CSS `.file-list.grid.virt .frow { content-visibility:auto }`
+ * 让屏幕外的卡片跳过布局与绘制。切换分类/排序会自增 token,旧的分批循环自动停止。
+ */
+function renderMediaListChunked(grid, items, mkRow) {
+  const token = ++mediaRenderToken;
+  let idx = 0;
+  let measured = false;
+  const step = () => {
+    if (token !== mediaRenderToken) return; // 已被新的渲染取代
+    const frag = document.createDocumentFragment();
+    const end = Math.min(idx + MEDIA_RENDER_CHUNK, items.length);
+    for (; idx < end; idx++) frag.appendChild(mkRow(items[idx]));
+    grid.appendChild(frag);
+    if (!measured && grid.firstElementChild) {
+      const h = grid.firstElementChild.offsetHeight; // 实测卡片高度,给 content-visibility 占位
+      if (h > 0) { grid.style.setProperty("--media-card-h", h + "px"); measured = true; }
+    }
+    if (idx < items.length) requestAnimationFrame(step);
+  };
+  step();
+}
+
 function renderMediaGrid() {
   const grid = $("#media-grid");
   grid.innerHTML = "";
   mediaCollapseHandles.length = 0;
+  grid.classList.remove("virt"); // 先清掉,仅非分组且条目多时才重新加上(避免分组模式残留屏外跳过)
   if (!state.mediaItems.length) { grid.innerHTML = '<div class="pempty" style="grid-column:1/-1">暂无媒体文件(索引建好后才有)</div>'; return; }
   const mkRow = (it) => {
     const kind = it.kind || "other";
@@ -168,9 +197,11 @@ function renderMediaGrid() {
     requestAnimationFrame(() => mediaCollapseHandles.forEach((hd) => hd.apply(!!state.mediaCollapsed[hd.dir])));
     return;
   }
-  const frag = document.createDocumentFragment();
-  for (const it of state.mediaItems) frag.appendChild(mkRow(it));
-  grid.appendChild(frag);
+  // OPT-02: 仅在条目较多时启用屏外跳过渲染(content-visibility)。
+  // 小库保持原样,避免占位高度与真实高度不一致造成的滚动跳动。
+  grid.classList.toggle("virt", !state.mediaGroup && state.mediaItems.length > 200);
+  // 非分组:分批渲染(每帧 80 行),首屏尽快可交互,剩余行在后续帧补齐。
+  renderMediaListChunked(grid, state.mediaItems, mkRow);
 }
 
 /* ============================================================ 全局搜索 */
