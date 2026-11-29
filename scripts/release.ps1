@@ -117,7 +117,10 @@ try {
     if (-not $AndroidOnly) {
         # OPT-13: rebuild server/ui/dist/app.js from server/ui/src modules before embedding.
         & (Join-Path $PSScriptRoot 'build-ui.ps1')
-        if ($LASTEXITCODE -ne 0) {
+        # build-ui.ps1 is a .ps1, so it does not set $LASTEXITCODE (that is only
+        # set by native executables); use $? to test the invocation, and rely on
+        # its internal `throw` + our $ErrorActionPreference=Stop for real errors.
+        if (-not $?) {
             throw "build-ui.ps1 failed."
         }
         Push-Location $serverDir

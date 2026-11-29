@@ -1,6 +1,6 @@
 # LinNAS — 本地云盘/NAS 方案与版本路线图
 
-> 当前组件版本（2026-11-29）：Windows 服务端 **1.9.4**；Android 客户端 **1.8.17**（`versionCode` 26）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
+> 当前组件版本（2026-11-29）：Windows 服务端 **1.9.4**；Android 客户端 **1.8.18**（`versionCode` 27）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
 
 > 下文保留早期技术决策与里程碑记录；历史版本号描述当时状态，不代表当前版本。
 
@@ -394,25 +394,32 @@
 
 M13.14 把选集挪成独立滚动区后，episodeArea 恒占 layout_weight=1，单集视频也会空出半屏。
 
-- 修复：E:\linNas\android\app\src\main\java\com\linnas\app\PlayerActivity.kt 新增 private fun applyEpisodeAreaVisibility() —— episodeArea.visibility = if (!isLandscape() && playlist.isNotEmpty()) View.VISIBLE else View.GONE，并在 efreshEpisodes() 末尾调用。
+- 修复：E:\linNas\android\app\src\main\java\com\linnas\app\PlayerActivity.kt 新增 private fun applyEpisodeAreaVisibility() —— episodeArea.visibility = if (!isLandscape() && playlist.isNotEmpty()) View.VISIBLE else View.GONE，并在 
+efreshEpisodes() 末尾调用。
 - 效果：单集/无选集 → 详情区独占整屏；多集 → 上下分栏，滑动选集只动下方列表。
 - 验证：:app:testDebugUnitTest 15/15、:app:assembleDebug BUILD SUCCESSFUL；产物 `release/linNas-1.8.15-debug.apk`。
 ### M13.14 Android v1.8.14 选集改为独立滚动区（2026-11-27，Android v1.8.14）
 
 上一版把选集列表改成固定高度后能滑了，但它是详情 ScrollView 的一部分：往下滑选集时整页跟着动，标题与简介被顶到视频下面遮住。
 
-- 根因：v_episodes 与标题/简介同处 contentScroll（ScrollView，:505）内，滚动方向必然共享。
-- 修复：E:\linNas\android\app\src\main\res\layout\activity_player.xml 把选集段落（	v_episode_header/tn_prev_p/tn_next_p + v_episodes）移出 contentScroll，改为其兄弟 LinearLayout android:id="@+id/episodeArea"（layout_height=0dp + layout_weight=1）；v_episodes 改 0dp + weight=1 + 
+- 根因：
+v_episodes 与标题/简介同处 contentScroll（ScrollView，:505）内，滚动方向必然共享。
+- 修复：E:\linNas\android\app\src\main\res\layout\activity_player.xml 把选集段落（	v_episode_header/tn_prev_p/tn_next_p + 
+v_episodes）移出 contentScroll，改为其兄弟 LinearLayout android:id="@+id/episodeArea"（layout_height=0dp + layout_weight=1）；
+v_episodes 改 0dp + weight=1 + 
 estedScrollingEnabled=true，自己滚自己的。contentScroll 只保留标题/简介/进度/操作。
-- E:\linNas\android\app\src\main\java\com\linnas\app\PlayerActivity.kt：新增 private lateinit var episodeArea: View 并在 onCreate 绑定；efreshEpisodes() 去掉动态设高度的逻辑（布局已定高）；updateVideoSize() 横屏把 episodeArea 一起 GONE，竖屏 VISIBLE。
+- E:\linNas\android\app\src\main\java\com\linnas\app\PlayerActivity.kt：新增 private lateinit var episodeArea: View 并在 onCreate 绑定；
+efreshEpisodes() 去掉动态设高度的逻辑（布局已定高）；updateVideoSize() 横屏把 episodeArea 一起 GONE，竖屏 VISIBLE。
 - 验证：:app:testDebugUnitTest 15/15、:app:assembleDebug BUILD SUCCESSFUL；产物 `release/linNas-1.8.14-debug.apk`。
 ### M13.13 Android v1.8.13 竖屏详情页选集列表可滚动（2026-11-27，Android v1.8.13）
 
 v1.8.12 只修了竖屏的**底部弹层**选集，用户实际用的是详情页里的**内联**选集列表，仍然只能看到前 5 集：
 
-- 根因：v_episodes 在 contentScroll（普通 ScrollView + illViewport）里是 layout_height=wrap_content，被测量成可见几行；同时它的 
+- 根因：
+v_episodes 在 contentScroll（普通 ScrollView + illViewport）里是 layout_height=wrap_content，被测量成可见几行；同时它的 
 estedScrollingEnabled=false 又拒绝自己滚动，于是第 6 集之后完全够不到。
-- 修复：efreshEpisodes() 里超过 5 集时给列表设固定高度 min(屏高*0.55, dp(68)*集数) 并开启自身滚动（isNestedScrollingEnabled = true），5 集以内仍用 wrap_content；打开时 scrollToPosition(playIdx) 对齐正在播放的一集。
+- 修复：
+efreshEpisodes() 里超过 5 集时给列表设固定高度 min(屏高*0.55, dp(68)*集数) 并开启自身滚动（isNestedScrollingEnabled = true），5 集以内仍用 wrap_content；打开时 scrollToPosition(playIdx) 对齐正在播放的一集。
 - 验证：:app:testDebugUnitTest 15/15、:app:assembleDebug BUILD SUCCESSFUL；产物 `release/linNas-1.8.13-debug.apk`。
 ### M13.12 Android v1.8.12 保险箱/指纹与播放器选集修复（2026-11-27，Android v1.8.12）
 
