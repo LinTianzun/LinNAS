@@ -1,17 +1,18 @@
 # 当前任务（CURRENT TASK）
 
-> 这是一个「活」文件：记录此刻正在做 / 紧接着要做的事。稳定后的结论应迁移到 [TASK_HISTORY.md](TASK_HISTORY.md)，整体状态见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)。更新时间：2026-11-28。
+> 这是一个「活」文件：记录此刻正在做 / 紧接着要做的事。稳定后的结论应迁移到 [TASK_HISTORY.md](TASK_HISTORY.md)，整体状态见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)。更新时间：2026-11-29。
 
 ## 进行中
 
-- （当前无进行中的代码任务；服务端 **1.9.1** 键盘操作与保险箱预览已完成并测试通过，等部署到本机 52700，见下。）
+- 优化计划第六批（OPT-03 缩略图调度 / OPT-10 后台 IO 限流 / OPT-15 路由权限测试 / OPT-23 图片磁盘缓存 / OPT-24 APK 体积）与 Android **1.8.16 保险箱体验修复**已完成、`go build/vet/test` 与 Android 单测/构建通过，待提交（详见 TASK_HISTORY M27/M26）。
 
 ## 下一步（待办）
 
 1. 按 [RELEASING.md](../RELEASING.md) 把 **1.9.1** 部署到本机 52700（停旧实例 → 换 `linNas-server-1.9.1-windows-amd64.exe` → 启动）；保险箱旧明文仍需在 UI 点「加密现有文件」迁移（破坏性、需确认）。
-2. 完成 release 签名与 CI 发布自动化（见 [ROADMAP_BACKLOG.md](ROADMAP_BACKLOG.md) BL-002 / BL-003）。
-3. （可选）在 Android 7 / 14 双版本补测关键路径；M10 单机基本回归已通过。
-4. （可选）保险箱目录名加密（§6 方案 B：单容器 + 内部索引）。
+2. 优化计划剩余 Sprint 3 大项：**OPT-13** 拆 `app.js`（零依赖拼接或 esbuild 待定）、**OPT-14** 渐进拆 `MainActivity.kt`、**OPT-02** 媒体库真正虚拟列表（现仅 `DocumentFragment` 批量插入）。
+3. 完成 release 签名与 CI 发布自动化（见 [ROADMAP_BACKLOG.md](ROADMAP_BACKLOG.md) BL-002 / BL-003）。
+4. （可选）在 Android 7 / 14 双版本补测关键路径；M10 单机基本回归已通过。
+5. （可选）保险箱目录名加密（§6 方案 B：单容器 + 内部索引）。
 
 ## 阻塞 / 风险
 
@@ -19,6 +20,9 @@
 - APK 为 debug 签名，不是生产签名包。
 
 ## 最近完成
+
+- 2026-11-29 服务端**优化计划收尾第六批**（未发布）：OPT-03 缩略图调度（`server/thumbgen.go`，ffmpeg 并发≤2 + 同 key 去重 + 失败 5 分钟缓存，普通/保险箱共用）、OPT-10 后台重任务 IO 限流（`server/iolimiter.go`，ioSlots=2，内容抽取/索引扫描/对账/巡检逐文件 Acquire，`/api/health` 暴露 io 统计）、OPT-15 路由权限清单测试（`server/routes.go` + `route_test.go`）、补 `index_maintain_test`/`index_search_test`/`logging_test`；`go build/vet/test`、`node --check` 全绿。
+- 2026-11-29 Android **1.8.16**（vc25）保险箱体验修复：点图片改应用内看图（同目录滑动）、音视频仍播放器、其他类型弹「下载到手机」；保险箱与主文件列表「⋯」新增普通单文件「下载」（保留打包 ZIP）；保险箱列表图片/视频显示解密缩略图（`GET /api/vault/thumb`）；主文件列表「⋯」新增「移入保险箱」（移动语义、未解锁先密码解锁）。单测 15/15、assembleDebug/assembleRelease 通过。
 
 - 2026-11-28 服务端 **1.9.1 键盘操作与保险箱预览**：Web UI 新增成体系键盘快捷键（文件浏览方向键/Home/End/PgUp/PgDn 选择 + Shift 扩选 + 空格预览 + `u` 上传 / `n` 新建文件夹 / `r` 刷新 / `v` 切视图 / `Alt+←` 上一级；保险箱方向键选择 + Enter/空格预览 + Delete/Backspace + `u/n/m/l` 上传/新建/加密迁移/锁定 + `e` 导出 / `d` 下载；播放器 `j/l` ±10s、`k` 播放暂停、`f` 全屏、`p` 画中画、`n/b` 上下集、`[ ]` 调速；顶栏 `?` 与帮助弹窗）；保险箱列表图片/视频显示缩略图（`GET /api/vault/thumb`，解密流→ffmpeg 管道、仅内存缓存、锁定时清空），点击行/缩略图或按空格/回车直接预览。新增 `server/vault_thumb.go`、`TestVaultThumb`；`go test`/`vet`/`node --check` 与 Playwright 浏览器实测通过；版本 1.9.0 → **1.9.1**。
 

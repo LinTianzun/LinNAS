@@ -1,6 +1,6 @@
 # 开发状态（DEVELOPMENT STATUS）
 
-> 快照时间：2026-11-27（Asia/Shanghai）。
+> 快照时间：2026-11-29（Asia/Shanghai）。
 > 本文件是**当前状态**快照；任务流水见 [TASK_HISTORY.md](TASK_HISTORY.md)，正在做的事见 [CURRENT_TASK.md](CURRENT_TASK.md)。
 
 ## 版本
@@ -8,7 +8,7 @@
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | Windows 服务端 | 1.9.1 | `server/config.go` 的 `const Version` |
-| Android 客户端 | 1.8.15（versionCode 24） | `android/app/build.gradle.kts` |
+| Android 客户端 | 1.8.16（versionCode 25） | `android/app/build.gradle.kts` |
 
 ## 里程碑进度
 
@@ -25,6 +25,10 @@
 - CI：`.github/workflows/ci.yml` 三个任务 —— `go-windows`（测试 / vet / 构建 + Android 单测与 debug 构建并上传产物）、`go-race`（竞态检测）、`android-emulator`（API 34 模拟器跑 `connectedDebugAndroidTest`）。
 
 ## 最近改动
+
+- 2026-11-29 服务端**优化计划收尾（第六批，未发布）**：① **缩略图生成调度（OPT-03）**——新增 `server/thumbgen.go`：全进程 `ffmpeg` 并发上限 2 + 同一 key 并发去重 + 失败结果 5 分钟缓存，普通缩略图（`media.go`）与保险箱缩略图（`vault_thumb.go`）共用；② **后台重任务 IO 限流（OPT-10）**——新增 `server/iolimiter.go`（`ioSlots=2` 令牌桶），内容抽取、索引扫描/对账、校验巡检在逐文件循环内 `Acquire`，`/api/health` 暴露 `io` 排队统计；③ **路由/权限清单测试（OPT-15）**——`/api/` 路由集中到 `server/routes.go` 的 `apiRoutes()` 表，新增 `route_test.go` 枚举校验每条路由鉴权覆盖，新增接口漏鉴权会被测试拒绝；④ 补 `index_maintain_test.go`、`index_search_test.go`、`logging_test.go`；⑤ **Android 图片磁盘缓存（OPT-23）**——`LinNasHttp.kt` 为 Coil 单独配 64MiB 磁盘缓存 OkHttp（仅图片走缓存，API/上传/下载/播放不走），`LinNasApp` 初始化；⑥ **APK 体积（OPT-24）**——`isShrinkResources=true`。`go build/vet/test ./...`、`node --check` 全绿；Android `:app:testDebugUnitTest` 15/15、`:app:assembleDebug` 与 `:app:assembleRelease`（R8 + 资源压缩）均 BUILD SUCCESSFUL。
+
+- 2026-11-29 Android **1.8.16**（vc25，M26）**保险箱体验修复**：① **点击查看**——保险箱内点图片改用应用内图片浏览器（同目录左右滑动），音视频仍走播放器，其他类型不再「一点就下载」而给出明确「下载到手机」入口；② **正常下载**——保险箱行「⋯」菜单新增「下载到手机」，主文件列表「⋯」菜单在「打包下载(ZIP)」之外新增普通「下载」（单文件直下）；③ **缩略图**——保险箱列表为图片/视频显示解密后缩略图（`GET /api/vault/thumb`，失败回退类型图标）；④ **移入保险箱**——主文件列表「⋯」菜单新增「移入保险箱」（移动语义，未解锁先弹密码解锁）。`:app:testDebugUnitTest` 15/15、assembleDebug / assembleRelease 通过。
 
 - 2026-11-28 服务端**质量与 Web 性能（第五批，未发布）**：CI 加 `govulncheck ./...` 与 `node --check server/ui/dist/app.js`（`.github/workflows/ci.yml`）；媒体库渲染改 `DocumentFragment` 批量插入（`server/ui/dist/app.js`，减少布局抖动，属 OPT-02 部分优化）。`go build/vet/test` 与 `node --check` 通过。
 

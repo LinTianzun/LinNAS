@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -31,6 +32,9 @@ type Index struct {
 	// afterIndexMu / afterIndex 是「扫描或对账完成后」的后台回调(用于触发内容索引增量入队)。
 	afterIndexMu sync.Mutex
 	afterIndex   func()
+
+	// io 是进程级后台 IO 限流器(见 iolimiter.go);为 nil 表示不限流。
+	io *ioLimiter
 }
 
 // SetAfterIndex 注册扫描/对账完成后调用的回调(在后台 goroutine 中执行,不阻塞索引)。
@@ -134,16 +138,33 @@ func OpenIndex(dataDir string) (*Index, error) {
 			INSERT INTO content_fts(content_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
 			INSERT INTO content_fts(rowid, text) VALUES (new.rowid, new.text);
 		END`,
+		// 文件名全文索引:24 万行时 name LIKE '%q%' 要全表扫,trigram 索引把
+		// ≥3 字符的查询降为索引查找;<3 字符(中文两字词很常见)仍回退 LIKE。
+		// 外部内容表,不复制文件名。
+		`CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
+			name, content='files', content_rowid='rowid', tokenize='trigram'
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS files_fts_ai AFTER INSERT ON files BEGIN
+			INSERT INTO files_fts(rowid, name) VALUES (new.rowid, new.name);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS files_fts_ad AFTER DELETE ON files BEGIN
+			INSERT INTO files_fts(files_fts, rowid, name) VALUES ('delete', old.rowid, old.name);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS files_fts_au AFTER UPDATE OF name ON files BEGIN
+			INSERT INTO files_fts(files_fts, rowid, name) VALUES ('delete', old.rowid, old.name);
+			INSERT INTO files_fts(rowid, name) VALUES (new.rowid, new.name);
+		END`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			return nil, err
 		}
 	}
-	// 老库回填:content 已有数据但 FTS 索引为空时,用 rebuild 一次性建立 trigram 索引。
-	if err := ensureContentFTS(db); err != nil {
-		log.Printf("初始化正文全文索引失败(正文检索将回退 LIKE): %v", err)
-	}
 	ix := &Index{db: db}
+	// 老库切到 auto_vacuum=INCREMENTAL(只发生一次,需要一次 VACUUM)。
+	// 失败只记日志:维护仍然可用,只是无法归还空闲页。
+	if err := ix.enableIncrementalVacuum(); err != nil {
+		log.Printf("启用 incremental_vacuum 失败(索引仍可正常使用): %v", err)
+	}
 	if err := ix.refreshCount(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -158,21 +179,54 @@ func OpenIndex(dataDir string) (*Index, error) {
 	return ix, nil
 }
 
-// ensureContentFTS 在正文表已有数据但 FTS 索引为空时回填(老库升级一次性建立)。
-func ensureContentFTS(db *sql.DB) error {
-	var ftsN, contentN int
-	if err := db.QueryRow(`SELECT count(*) FROM content_fts`).Scan(&ftsN); err != nil {
-		return err
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM content`).Scan(&contentN); err != nil {
-		return err
-	}
-	if ftsN == 0 && contentN > 0 {
-		if _, err := db.Exec(`INSERT INTO content_fts(content_fts) VALUES('rebuild')`); err != nil {
-			return err
+// 全文索引的建库版本标记。存在 meta 表里,用于判断「这个库是否已经为当前
+// 版本建过 FTS 索引」。
+//
+// 不能用 count(*) 探测:两个 FTS 表都是 external content 表,全表扫描会回落到
+// 内容表,索引为空时 count 依然等于内容行数,判断永远为「非空」。
+const (
+	ftsContentSchema = "fts:content:v1"
+	ftsFilesSchema   = "fts:files:v1"
+)
+
+// ensureSearchIndexes 为老库一次性回填全文索引(升级路径),在后台执行避免
+// 拖慢启动。已是当前版本时直接返回。
+func (ix *Index) ensureSearchIndexes() {
+	for _, job := range []struct {
+		marker string
+		ddl    string
+		table  string
+		rows   string
+	}{
+		{ftsContentSchema, `INSERT INTO content_fts(content_fts) VALUES('rebuild')`, "content_fts", "content"},
+		{ftsFilesSchema, `INSERT INTO files_fts(files_fts) VALUES('rebuild')`, "files_fts", "files"},
+	} {
+		var v string
+		err := ix.db.QueryRow(`SELECT v FROM meta WHERE k = ?`, job.marker).Scan(&v)
+		if err == nil && v == "1" {
+			continue
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("读取全文索引版本失败(%s): %v", job.table, err)
+			continue
+		}
+		var n int
+		if err := ix.db.QueryRow(`SELECT count(*) FROM ` + job.rows).Scan(&n); err != nil {
+			log.Printf("统计 %s 失败: %v", job.rows, err)
+			continue
+		}
+		if n > 0 {
+			start := time.Now()
+			if _, err := ix.db.Exec(job.ddl); err != nil {
+				log.Printf("回填 %s 失败(检索将回退 LIKE): %v", job.table, err)
+				continue
+			}
+			log.Printf("回填 %s 完成: %d 行,用时 %s", job.table, n, time.Since(start).Round(time.Millisecond))
+		}
+		if _, err := ix.db.Exec(`INSERT OR REPLACE INTO meta(k, v) VALUES (?, '1')`, job.marker); err != nil {
+			log.Printf("记录 %s 版本失败: %v", job.table, err)
 		}
 	}
-	return nil
 }
 
 // NeedsScan reports whether the index is older than maxAge (or never built).
@@ -198,6 +252,54 @@ func (ix *Index) Close() error { return ix.db.Close() }
 func (ix *Index) Maintain() {
 	_, _ = ix.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	_, _ = ix.db.Exec(`PRAGMA optimize`)
+}
+
+// MaintainDaily 执行每日一次的维护:在 Maintain 基础上做 incremental_vacuum。
+//
+// SQLite 删除行后只把页标为空闲,文件不会自动变小;长期增删(回收站清理、
+// 索引重建)会让 index.db 停留在历史峰值。incremental_vacuum 把这些空闲页还给
+// 文件系统,且不像 VACUUM 那样需要整库重写/双倍空间。
+//
+// 前提是库开启了 auto_vacuum=INCREMENTAL:老库需要一次 VACUUM 才能切换,
+// 因此在启动时尝试一次(仅当当前模式为 NONE 时),失败只记日志不阻塞。
+func (ix *Index) MaintainDaily() {
+	ix.Maintain()
+	if _, err := ix.db.Exec(`PRAGMA incremental_vacuum`); err != nil {
+		log.Printf("incremental_vacuum 失败(需先 VACUUM 切换 auto_vacuum): %v", err)
+	}
+}
+
+// enableIncrementalVacuum 尝试把库切到 auto_vacuum=INCREMENTAL。
+// auto_vacuum 只能在 VACUUM 时生效,所以老库会有一次整库重写;
+// 这里只在模式仍为 NONE 时执行一次,之后重启不再重复。
+func (ix *Index) enableIncrementalVacuum() error {
+	var mode int
+	if err := ix.db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode == 2 { // 2 = INCREMENTAL
+		return nil
+	}
+	if _, err := ix.db.Exec(`PRAGMA auto_vacuum = INCREMENTAL`); err != nil {
+		return err
+	}
+	if _, err := ix.db.Exec(`VACUUM`); err != nil {
+		return err
+	}
+	return nil
+}
+
+// FileFreeBytes 估算 files 表中的空闲页字节数,供健康检查观察膨胀程度。
+func (ix *Index) FileFreeBytes() int64 {
+	var free int64
+	if err := ix.db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil {
+		return 0
+	}
+	var page int64
+	if err := ix.db.QueryRow(`PRAGMA page_size`).Scan(&page); err != nil {
+		return 0
+	}
+	return free * page
 }
 
 // refreshCount recomputes non-dir file count.
@@ -385,6 +487,7 @@ func (ix *Index) removeUnconfiguredLibraries(enabled map[string]bool) error {
 }
 
 // scanLib replaces one library's rows atomically; failed walks keep the old index.
+// 扫描期间占用一个后台 IO 槽位(见 iolimiter.go),避免与巡检/内容抽取抢盘。
 func (ix *Index) scanLib(cfg *Config, lib Library, vaultDir string) error {
 	tx, err := ix.db.Begin()
 	if err != nil {
@@ -396,6 +499,10 @@ func (ix *Index) scanLib(cfg *Config, lib Library, vaultDir string) error {
 			_ = tx.Rollback()
 		}
 	}()
+	// 全量扫描一个库会持续读盘数十秒,占用一个后台 IO 槽位让巡检/内容抽取让路。
+	releaseIO := ix.io.Acquire(nil)
+	defer releaseIO()
+
 	if _, err := tx.Exec(`DELETE FROM files WHERE lib_id = ?`, lib.ID); err != nil {
 		return err
 	}
@@ -817,6 +924,10 @@ func (ix *Index) ReconcileLib(cfg *Config, lib Library) error {
 	}
 	vaultDir := vaultDirForConfig(cfg)
 
+	// 对账同样要遍历整库,纳入后台 IO 限流。
+	releaseIO := ix.io.Acquire(nil)
+	defer releaseIO()
+
 	disk := make(map[string]reconcileRow)
 	walkErr := filepath.WalkDir(lib.Path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -992,6 +1103,13 @@ func kindForExt(ext string) string {
 }
 
 // Search does a substring match on file names (case-insensitive via LIKE).
+// searchFTSMinRunes 是走 trigram 索引的最小查询长度。
+// trigram 的分词单元是 3 个字符,更短的查询在索引里查不到任何 token。
+const searchFTSMinRunes = 3
+
+// Search 按文件名检索。≥3 字符走 files_fts(trigram,子串语义);
+// 更短的查询(如中文两字词)回退 LIKE 全表扫 —— 此时 LIKE 反而更快。
+// 两条路径的返回顺序一致(先视频/图片/音频,再按文件名),便于前端复用。
 func (ix *Index) Search(q string, libID string, limit int) ([]IndexHit, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -1000,8 +1118,43 @@ func (ix *Index) Search(q string, libID string, limit int) ([]IndexHit, error) {
 	if q == "" {
 		return []IndexHit{}, nil
 	}
-	args := []any{"%" + q + "%"}
-	where := "name LIKE ? AND is_dir = 0"
+	if len([]rune(q)) >= searchFTSMinRunes {
+		hits, err := ix.searchNameFTS(q, libID, limit)
+		if err == nil {
+			return hits, nil
+		}
+		// 索引不可用(老库未回填/虚拟表缺失)时静默退回 LIKE,不影响可用性。
+		log.Printf("文件名全文检索失败,回退 LIKE: %v", err)
+	}
+	return ix.searchNameLike(q, libID, limit)
+}
+
+// searchNameFTS 用 files_fts 做子串检索:引号包裹成短语,内部引号双写转义。
+func (ix *Index) searchNameFTS(q, libID string, limit int) ([]IndexHit, error) {
+	match := `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
+	where := `files_fts MATCH ?`
+	args := []any{match}
+	if libID != "" {
+		where += ` AND files.lib_id = ?`
+		args = append(args, libID)
+	}
+	args = append(args, limit)
+	rows, err := ix.db.Query(`SELECT files.lib_id,files.path,files.name,files.size,files.mod_time,files.kind
+		FROM files_fts JOIN files ON files.rowid = files_fts.rowid
+		WHERE `+where+` AND files.is_dir = 0
+		ORDER BY CASE files.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 WHEN 'audio' THEN 2 ELSE 3 END, files.name
+		LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanHits(rows)
+}
+
+// searchNameLike 是短查询的回退路径。
+func (ix *Index) searchNameLike(q, libID string, limit int) ([]IndexHit, error) {
+	args := []any{"%" + likeEscape(q) + "%"}
+	where := `name LIKE ? ESCAPE '\' AND is_dir = 0`
 	if libID != "" {
 		where += " AND lib_id = ?"
 		args = append(args, libID)

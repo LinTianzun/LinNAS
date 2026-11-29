@@ -128,7 +128,8 @@ func (s *Server) handleVaultThumb(w http.ResponseWriter, r *http.Request) {
 		writeVaultThumb(w, data)
 		return
 	}
-	data, rerr := s.renderVaultThumb(abs, encrypted, vmk, width)
+	// 与普通缩略图共用 ffmpeg 并发额度,避免保险箱滚动时另起一窝进程。
+	data, rerr := s.renderVaultThumbLimited(abs, info.ModTime().UnixNano(), encrypted, vmk, width)
 	if rerr != nil {
 		writeErr(w, 500, "生成缩略图失败: "+rerr.Error())
 		return
@@ -142,6 +143,28 @@ func writeVaultThumb(w http.ResponseWriter, data []byte) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	_, _ = w.Write(data)
+}
+
+// renderVaultThumbLimited 在 ffmpeg 并发上限内生成保险箱缩略图。
+// mtime 参与 key:文件被替换后旧的失败标记自动失效。
+func (s *Server) renderVaultThumbLimited(abs string, mtimeNano int64, encrypted bool, vmk []byte, width int) ([]byte, error) {
+	if s.thumbs == nil {
+		return s.renderVaultThumb(abs, encrypted, vmk, width)
+	}
+	var data []byte
+	var inner error
+	key := fmt.Sprintf("vault|%s|%d|%d", abs, mtimeNano, width)
+	err := s.thumbs.Generate(key, func() error {
+		data, inner = s.renderVaultThumb(abs, encrypted, vmk, width)
+		return inner
+	})
+	if err != nil {
+		if inner != nil {
+			return nil, inner
+		}
+		return nil, err
+	}
+	return data, nil
 }
 
 // renderVaultThumb 解密文件流并让 ffmpeg 从 stdin 读取、输出 JPEG 到 stdout。

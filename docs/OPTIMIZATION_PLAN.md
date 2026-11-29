@@ -334,6 +334,12 @@ Web UI 目前无 CSP、`X-Frame-Options`、`Referrer-Policy`。加 CSP 时注意
 | OPT-21 `/api/health` 细分 | ✅ 已完成（2026-11-28） | 返回 index 状态 / ffmpeg / content 可用性，兼容原字段。`server/api.go`、`health_test.go` |
 | OPT-12 拆分 security.go | ✅ 已完成（2026-11-28） | `security.go` 1557 → 645 行；拆出 `security_audit.go`（168 行：AuditEntry/auditLog/中间件）与 `security_share.go`（769 行：Share/shareStore/分享 handler/sharePageHTML），纯移动 + 按实际引用选 import，行为不变 |
 | OPT-19 依赖/漏洞扫描 | ✅ 已完成（2026-11-28） | CI（`.github/workflows/ci.yml`）新增 `govulncheck ./...`（`go run golang.org/x/vuln/cmd/govulncheck@latest`）与 `node --check server/ui/dist/app.js` |
+| OPT-03 缩略图并发/去重/失败缓存 | ✅ 已完成（2026-11-29） | 新增 `server/thumbgen.go`：全进程 `ffmpeg` 并发上限 2、同一 key 并发去重、失败结果 5 分钟缓存；普通缩略图（`media.go`）与保险箱缩略图（`vault_thumb.go`）共用；`thumbgen_test.go` |
+| OPT-10 后台重任务 IO 限流 | ✅ 已完成（2026-11-29） | 新增 `server/iolimiter.go`（`ioSlots=2` 令牌桶），内容抽取 / 索引扫描 / 对账 / 校验巡检在逐文件循环内 `Acquire`；`Server.io` 与 `/api/health` 的 `io` 统计；`iolimiter_test.go` |
+| OPT-15 路由/权限清单测试 | ✅ 已完成（2026-11-29） | `/api/` 路由集中到 `server/routes.go`（`apiRoutes()` 表），`api.go` 遍历注册；`route_test.go` 枚举校验每条路由在授权矩阵中的覆盖 |
+| OPT-23 Android 图片磁盘缓存 | ✅ 已完成（2026-11-29） | `LinNasHttp.kt` 为 Coil 单独配 64MiB 磁盘缓存 OkHttp（仅图片走缓存，API/上传/下载/播放不走），`LinNasApp` 调 `LinNasHttp.init` |
+| OPT-24 APK 体积 | ✅ 已完成（2026-11-29） | `isShrinkResources=true`（R8 已开）；`assembleRelease` BUILD SUCCESSFUL，release APK ≈4.56 MB |
+| OPT-22 Android 传输/离线单测 | 🚧 部分完成（2026-11-29） | 离线下载协议层已有 `OfflineDownloadProtocolTest`（6 例）；`TransferService` / `OfflineDownloader` 状态机的 JVM 测试需 Robolectric 或设备，未纳入本轮 |
 | OPT-02 媒体库虚拟化 | 🚧 部分完成（2026-11-28） | `renderMediaGrid` 改 `DocumentFragment` 批量插入（分组/非分组都一次性挂载，降低逐节点布局抖动）；真正虚拟列表（只渲染可视区）待做 |
 | OPT-13 app.js / OPT-14 MainActivity 拆分 | ⏳ 待开始（Sprint 3） | OPT-13 拆 `app.js`（零依赖拼接或 esbuild 待定）；OPT-14 拆 `MainActivity.kt`（渐进） |
 

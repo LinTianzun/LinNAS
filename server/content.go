@@ -279,6 +279,11 @@ func (s *Server) contentExtractJob(job contentJob, cancel chan struct{}) content
 		return contentOutcome{kind: "skipped"}
 	}
 
+	// 抽取要整文件读盘(文本类动辄几十 MB),纳入后台 IO 限流,
+	// 避免与索引扫描/巡检叠加把机械盘打满。
+	releaseIO := s.io.Acquire(nil)
+	defer releaseIO()
+
 	type wrapped struct{ ex contentExtract }
 	ch := make(chan contentExtract, 1)
 	go func() { ch <- extractContentFile(abs, ext) }()

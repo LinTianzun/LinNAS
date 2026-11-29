@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"strconv"
 	"time"
 )
 
@@ -43,8 +44,32 @@ func (s *Server) runHousekeeping() {
 	if n := s.purgeStaleThumbs(30 * 24 * time.Hour); n > 0 {
 		log.Printf("清理过期缩略图缓存: %d 项", n)
 	}
-	// SQLite 轻量维护:截断 WAL、刷新查询计划。
+	// SQLite 维护:每次截断 WAL、刷新查询计划;每天一次额外归还空闲页。
 	if s.index != nil {
-		s.index.Maintain()
+		if s.doDailyMaintenance() {
+			s.index.MaintainDaily()
+		} else {
+			s.index.Maintain()
+		}
 	}
+}
+
+// doDailyMaintenance 判断本轮维护是否需要执行「每日一次」的重活(incremental_vacuum)。
+// housekeeping 每 6 小时一轮,这里用落盘的时间戳做节流,避免每次重启都重算。
+func (s *Server) doDailyMaintenance() bool {
+	const key = "daily_maintenance_at"
+	now := time.Now()
+	if s.index != nil {
+		var last string
+		if err := s.index.db.QueryRow(`SELECT v FROM meta WHERE k = ?`, key).Scan(&last); err == nil {
+			if sec, perr := strconv.ParseInt(last, 10, 64); perr == nil && sec > 0 {
+				if now.Sub(time.Unix(sec, 0)) < 24*time.Hour {
+					return false
+				}
+			}
+		}
+		_, _ = s.index.db.Exec(`INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)`,
+			key, strconv.FormatInt(now.Unix(), 10))
+	}
+	return true
 }

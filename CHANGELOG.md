@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 主要变更 |
 |---|---|---|
+| 未发布 | 2026-11-29 | **优化收尾（第六批）**：**缩略图调度（OPT-03）**——新增 `server/thumbgen.go`（`ffmpeg` 并发上限 2、同一 key 并发去重、失败结果 5 分钟缓存），普通缩略图与保险箱缩略图共用；**后台重任务 IO 限流（OPT-10）**——新增 `server/iolimiter.go`（`ioSlots=2` 令牌桶），内容抽取 / 索引扫描 / 对账 / 校验巡检在逐文件循环内 `Acquire`，`/api/health` 暴露 `io` 排队统计；**路由权限清单测试（OPT-15）**——`/api/` 路由集中到 `server/routes.go` 的 `apiRoutes()` 表，`route_test.go` 枚举校验每条路由鉴权覆盖，新增接口漏鉴权会被测试拒绝；补 `index_maintain_test.go` / `index_search_test.go` / `logging_test.go`；Android 侧 `LinNasHttp.kt` 为 Coil 单独配置 64MiB 图片磁盘缓存（OPT-23）与 `isShrinkResources=true`（OPT-24）。`go build/vet/test`、`node --check` 全绿；Android 单测 15/15、debug 与 release（R8 + 资源压缩）均构建成功 |
 | 未发布 | 2026-11-28 | **质量与 Web 性能（第五批）**：CI 增加 `govulncheck ./...` 依赖漏洞扫描与 `node --check server/ui/dist/app.js` 语法校验，防止 UI 脚本语法错误混入（`.github/workflows/ci.yml`）；Web 媒体库渲染改用 `DocumentFragment` 批量挂载（分组与非分组模式都一次性插入，减少逐节点 `appendChild` 造成的布局抖动，`server/ui/dist/app.js`） |
 | 未发布 | 2026-11-28 | **可维护性重构（第四批）**：拆分巨型 `server/security.go`（1557 行）为三部分——保留用户/会话在 `security.go`（645 行），新增 `security_audit.go`（操作日志 `AuditEntry`/`auditLog`/审计中间件）与 `security_share.go`（`Share`/`shareStore`/分享页面与 handler）。纯代码移动、行为不变；`go build/vet/test ./...` 全绿 |
 | 未发布 | 2026-11-28 | **稳定性与安全加固（第三批）**：**登录锁定持久化**——失败计数与锁定写入 `lockouts.json`，重启后防爆破仍生效（`server/security.go`）。**SQLite 维护**——housekeeping 周期执行 `wal_checkpoint(TRUNCATE)` + `optimize`，抑制 WAL 膨胀（`server/index.go`、`housekeeping.go`）。**处理器 panic 兜底**——`/api/` 加 `recoverPanic`，记录堆栈并返回 500（`server/api.go`）。**安全响应头**——全局 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy`（CSP 待引入 nonce 后再上）。**健康检查细分**——`/api/health` 增加 index / ffmpeg / content 状态。新增 `server/health_test.go`、`TestLockoutPersistsAcrossRestart`；`go build/vet/test ./...` 全绿 |
@@ -36,6 +37,7 @@
 
 | 版本（versionCode） | 日期 | 主要变更 |
 |---|---|---|
+| 1.8.16 (25) | 2026-11-29 | **保险箱体验修复**：① **点击查看**——保险箱内点图片改用应用内图片浏览器（同目录左右滑动切换）、音视频仍走播放器，其余类型不再「一点就下载」而弹出明确「下载到手机」；② **正常下载**——保险箱行「⋯」菜单与主文件列表「⋯」菜单，在「打包下载(ZIP)」之外新增普通单文件「下载」；③ **缩略图**——保险箱列表为图片/视频显示解密后缩略图（`GET /api/vault/thumb`，失败回退类型图标）；④ **移入保险箱**——主文件列表「⋯」菜单新增「移入保险箱」（移动语义，未解锁先弹密码解锁）。`:app:testDebugUnitTest` 15/15、assembleDebug / assembleRelease 通过 |
 | 1.8.15 (24) | 2026-11-27 | 选集独立滚动区完善：无选集（单集视频）时 episodeArea 收起，详情区拿回整屏空间；有选集时上下分栏，滑动选集只动下方列表，标题与简介保持不动 |
 | 1.8.14 (23) | 2026-11-27 | 选集改为独立滚动区：选集列表从详情 ScrollView 中移出为同级 episodeArea（v_episodes 0dp + weight=1 + 自身滚动），滑动选集只动选集列表，上方标题与简介不再跟着上移、不会被视频盖住 |
 | 1.8.13 (22) | 2026-11-27 | 修复竖屏详情页选集列表只能显示前 5 集、划不动：超过 5 集时列表改为固定高度（最多占屏高 55%）并可自身滚动，打开时自动对齐正在播放的一集；v_episodes 不再依赖外层 ScrollView 撑开 |

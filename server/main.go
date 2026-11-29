@@ -211,7 +211,11 @@ func main() {
 		log.Printf("打开索引失败(搜索/媒体库降级): %v", ixErr)
 	} else {
 		srv.index = ix
+		// 索引扫描/对账与巡检、内容抽取共用同一个后台 IO 限流器。
+		ix.io = srv.io
 		defer func() { _ = ix.Close() }()
+		// 老库回填全文索引(后台执行,不阻塞启动)。
+		go ix.ensureSearchIndexes()
 		// 扫描/对账完成后异步触发内容索引增量入队(不阻塞索引与 HTTP)。
 		ix.SetAfterIndex(func() { srv.enqueueContentIndex() })
 		go func() {

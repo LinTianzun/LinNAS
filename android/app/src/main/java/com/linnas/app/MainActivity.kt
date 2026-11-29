@@ -634,6 +634,7 @@ class MainActivity : AppCompatActivity() {
             actions += "删除" to { deleteConfirm(vp, e) }
             actions += "移动到…" to { showDirPicker { dest -> transferEntry(vp, dest, move = true) } }
             actions += "复制到…" to { showDirPicker { dest -> transferEntry(vp, dest, move = false) } }
+            actions += "移入保险箱" to { confirmMoveToVault(vp, e) }
             actions += "分享链接…" to {
                 startActivity(Intent(this, SharesActivity::class.java).apply {
                     putExtra(SharesActivity.EXTRA_INITIAL_VPATH, vp)
@@ -641,6 +642,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         actions += "详情" to { showInfoDialog(vp, e) }
+        // 普通下载(单文件直下)与打包下载(ZIP)并存;目录只能打包下载。
+        if (!e.isDir) actions += "下载" to { startDownload(client.rawUrl(vp, true), e.name, TransferStore.KIND_DOWNLOAD) }
         actions += "打包下载(ZIP)" to { downloadZip(vp, e) }
         if (playable) {
             when (offline?.status) {
@@ -662,6 +665,52 @@ class MainActivity : AppCompatActivity() {
         val base = (if (e.isDir) e.name else e.name.substringBeforeLast('.')).ifBlank { "下载" }
         val zipName = "$base.zip"
         startDownload(client.zipUrl(listOf(vp), zipName), zipName, TransferStore.KIND_ZIP)
+    }
+
+    /** 移入保险箱(移动语义):给出确认后调用,已解锁直接用会话 token,否则先密码解锁。 */
+    private fun confirmMoveToVault(vp: String, e: Entry) {
+        val sheet = Sheet(this, "移入保险箱", "「${e.name}」将从存储库移入保险箱并加密存储,之后请在保险箱内查看。")
+        sheet.primary("移入") {
+            sheet.dismiss()
+            moveToVault(vp, e)
+        }
+        sheet.tonal("取消") { sheet.dismiss() }
+        sheet.show()
+    }
+
+    private fun moveToVault(vp: String, e: Entry) {
+        val tok = VaultSession.token()
+        if (!tok.isNullOrBlank()) { doVaultImport(tok, vp, e); return }
+        lifecycleScope.launch {
+            val st = try { withContext(Dispatchers.IO) { client.vaultStatus() } } catch (ex: Exception) {
+                toast("连接失败: ${ex.message}"); return@launch
+            }
+            if (!st.optBoolean("exists")) { toast("服务端尚未创建保险箱,请先进入保险箱创建"); return@launch }
+            val pw = Sheet(this@MainActivity, "解锁保险箱", "输入保险箱密码后把「${e.name}」移入保险箱")
+            pw.input("保险箱密码", inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            pw.primary("解锁并移入") {
+                val p = pw.inputView(0)?.text?.toString().orEmpty()
+                lifecycleScope.launch {
+                    val t = try { withContext(Dispatchers.IO) { client.vaultUnlock(p) } } catch (ex: Exception) { "" }
+                    if (t.isBlank()) { pw.inputView(0)?.error = "密码错误"; toast("密码错误"); return@launch }
+                    VaultSession.unlock(this@MainActivity, t)
+                    pw.dismiss()
+                    doVaultImport(t, vp, e)
+                }
+            }
+            pw.tonal("取消") { pw.dismiss() }
+            pw.show()
+        }
+    }
+
+    private fun doVaultImport(tok: String, vp: String, e: Entry) {
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { client.vaultImport(tok, listOf(vp), "") }
+                toast("已移入保险箱:${e.name}")
+                loadDir()
+            } catch (ex: Exception) { toast("移入失败: ${ex.message}") }
+        }
     }
 
     /** v1.8.0 统一入队下载:走 TransferService(可暂停/续传/重试,保存到用户选的目录)。 */

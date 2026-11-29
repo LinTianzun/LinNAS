@@ -17,6 +17,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.linnas.app.backup.BackupConfig
+import coil.load
+import coil.request.ErrorResult
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +31,8 @@ class VaultActivity : AppCompatActivity() {
     private val client = LinNasClient()
     private var vt: String? = null
     private var vaultPath: String = ""   // 当前所在子目录(相对保险箱根,""=根)
+    /** 最近一次 loadList 的条目,供图片查看器构建同目录图片集合(不必再请求一次)。 */
+    private var lastEntries: List<VaultEntry> = emptyList()
     /** 本次进入页面是否用的是还剩 5 分钟免密窗口的会话 token(用于判断失败后要不要退回解锁)。 */
     private var resumedFromSession = false
     private lateinit var list: LinearLayout
@@ -307,6 +313,7 @@ class VaultActivity : AppCompatActivity() {
                 return@launch
             }
             resumedFromSession = false
+            lastEntries = entries
             list.removeAllViews()
             // 面包屑/当前位置
             hint.text = if (vaultPath.isBlank()) "保险箱根目录 · 服务端加密存储" else "位置: /$vaultPath"
@@ -328,9 +335,37 @@ class VaultActivity : AppCompatActivity() {
             if (entries.isEmpty() && vaultPath.isBlank()) { hint.text = "保险箱是空的"; return@launch }
             for (e in entries) {
                 val rel = e.path.ifBlank { vaultJoin(vaultPath, e.name) }
+                val ext = e.name.substringAfterLast('.', "").lowercase()
                 val row = layoutInflater.inflate(R.layout.item_file, list, false)
-                row.findViewById<ImageView>(R.id.ficon).setImageResource(if (e.isDir) R.drawable.ic_folder else R.drawable.ic_file)
-                row.findViewById<ImageView>(R.id.ficon).imageTintList = ThemeColors.csl(this@VaultActivity, R.attr.lPrimary)
+                val icon = row.findViewById<ImageView>(R.id.ficon)
+                val thumb = row.findViewById<ImageView>(R.id.fthumb)
+                val iconRes = when {
+                    e.isDir -> R.drawable.ic_folder
+                    ext in FileListAdapter.VIDEO -> R.drawable.ic_video
+                    ext in FileListAdapter.IMAGE -> R.drawable.ic_image
+                    ext in FileListAdapter.AUDIO -> R.drawable.ic_music
+                    else -> R.drawable.ic_file
+                }
+                icon.setImageResource(iconRes)
+                icon.imageTintList = ThemeColors.csl(this@VaultActivity, R.attr.lPrimary)
+                // 图片/视频显示解密后的缩略图(服务端 /api/vault/thumb,仅内存缓存、不落明文);
+                // 生成失败(如视频无关键帧)则回退到类型图标。
+                if (!e.isDir && (ext in FileListAdapter.IMAGE || ext in FileListAdapter.VIDEO)) {
+                    thumb.load(client.vaultThumbUrl(token, rel)) {
+                        crossfade(true)
+                        listener(object : ImageRequest.Listener {
+                            override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+                                icon.visibility = View.GONE
+                                thumb.visibility = View.VISIBLE
+                            }
+
+                            override fun onError(request: ImageRequest, result: ErrorResult) {
+                                thumb.visibility = View.GONE
+                                icon.visibility = View.VISIBLE
+                            }
+                        })
+                    }
+                }
                 row.findViewById<TextView>(R.id.fname).text = e.name
                 row.findViewById<TextView>(R.id.fmeta).text =
                     if (e.isDir) ""
@@ -338,7 +373,14 @@ class VaultActivity : AppCompatActivity() {
                 row.findViewById<View>(R.id.fmore).setOnClickListener { _ ->
                     // 用底部 Sheet 替代系统弹出菜单,统一操作菜单观感
                     val sheet = Sheet(this@VaultActivity, e.name)
-                    if (!e.isDir) sheet.row(R.drawable.ic_upload, "导出到存储库…") { exportEntry(e, rel) }
+                    if (!e.isDir) {
+                        sheet.row(R.drawable.ic_download, "下载到手机") {
+                            sheet.dismiss()
+                            Downloads.enqueue(this@VaultActivity, client.vaultRawUrl(token, rel, download = true), e.name)
+                            toast("开始下载 ${e.name}")
+                        }
+                        sheet.row(R.drawable.ic_upload, "导出到存储库…") { exportEntry(e, rel) }
+                    }
                     sheet.row(R.drawable.ic_trash_bin, "删除", destructive = true) { confirmDelete(e, rel) }
                     sheet.show()
                 }
@@ -415,16 +457,47 @@ class VaultActivity : AppCompatActivity() {
     private fun openEntry(e: VaultEntry, rel: String) {
         val token = vt ?: return
         val ext = e.name.substringAfterLast('.', "").lowercase()
-        val url = client.vaultRawUrl(token, rel)
-        if (ext in FileListAdapter.VIDEO || ext in FileListAdapter.AUDIO) {
-            startActivity(Intent(this, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, url)
-                putExtra(PlayerActivity.EXTRA_TITLE, e.name)
-            })
-        } else {
-            Downloads.enqueue(this, url, e.name)
-            toast("开始下载 ${e.name}")
+        when {
+            // 点图片直接查看(应用内浏览器),不再落到下载。
+            ext in FileListAdapter.IMAGE -> openVaultGallery(rel)
+            // 视频/音频用播放器边解密边播放(支持拖动)。
+            ext in FileListAdapter.VIDEO || ext in FileListAdapter.AUDIO -> {
+                startActivity(Intent(this, PlayerActivity::class.java).apply {
+                    putExtra(PlayerActivity.EXTRA_URL, client.vaultRawUrl(token, rel))
+                    putExtra(PlayerActivity.EXTRA_TITLE, e.name)
+                })
+            }
+            // 其余类型没有内置查看器:不偷偷下载,给出明确的「下载到手机」入口。
+            else -> {
+                val sheet = Sheet(this, e.name, "该类型无法在应用内直接预览,可下载后用其他应用打开。")
+                sheet.row(R.drawable.ic_download, "下载到手机") {
+                    sheet.dismiss()
+                    Downloads.enqueue(this, client.vaultRawUrl(token, rel, download = true), e.name)
+                    toast("开始下载 ${e.name}")
+                }
+                sheet.tonal("取消") { sheet.dismiss() }
+                sheet.show()
+            }
         }
+    }
+
+    /** 保险箱图片查看:把当前目录内的图片交给应用内浏览器(URL 已含 vt,无需额外鉴权头)。 */
+    private fun openVaultGallery(currentRel: String) {
+        val token = vt ?: return
+        val imgs = lastEntries.filter {
+            !it.isDir && it.name.substringAfterLast('.', "").lowercase() in FileListAdapter.IMAGE
+        }
+        if (imgs.isEmpty()) { toast("没有可浏览的图片"); return }
+        val vpaths = ArrayList<String>()
+        val names = ArrayList<String>()
+        val urls = ArrayList<String>()
+        for (it in imgs) {
+            val rel = it.path.ifBlank { vaultJoin(vaultPath, it.name) }
+            vpaths.add(rel)
+            names.add(it.name)
+            urls.add(client.vaultRawUrl(token, rel))
+        }
+        ImageActivity.start(this, vpaths, names, urls, vpaths.indexOf(currentRel).coerceAtLeast(0))
     }
 
     private fun confirmDelete(e: VaultEntry, rel: String) {

@@ -22,6 +22,8 @@ type AuditEntry struct {
 	Path   string `json:"path"`
 	Target string `json:"target"`
 	Status int    `json:"status"`
+	// RequestID 与访问日志的 req=<id> 对应,便于把「谁删了什么」反查到具体请求。
+	RequestID string `json:"requestId,omitempty"`
 }
 
 type auditLog struct {
@@ -162,7 +164,7 @@ func (s *Server) auditLog(next http.Handler) http.Handler {
 		s.audit.Add(AuditEntry{
 			Time: time.Now().Unix(), User: currentUserName(r), IP: clientIP(r),
 			Action: auditAction(r.URL.Path), Method: r.Method, Path: r.URL.Path,
-			Target: target, Status: rec.status,
+			Target: target, Status: rec.status, RequestID: requestIDFrom(r),
 		})
 	})
 }

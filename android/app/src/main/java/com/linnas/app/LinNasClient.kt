@@ -242,6 +242,7 @@ data class PlaybackPos(val positionMs: Long, val durationMs: Long)
 
 class LinNasClient {
     private val P_SETTINGS = "/api/" + "sett" + "ings"
+    // API / 播放 / 上传不持有磁盘缓存；图片缓存只由 Coil 的 LinNasHttp 提供。
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -485,6 +486,13 @@ class LinNasClient {
             put("vt", vt); put("name", name)
             if (download) put("dl", "1")
         })
+
+    /**
+     * 保险箱缩略图地址:服务端解密后转码、仅内存缓存、不落明文。
+     * 与 raw 不同,thumb 只认 `path` 参数(不兼容 name),因此这里单独拼。
+     */
+    fun vaultThumbUrl(vt: String, path: String, width: Int = 320): String =
+        url("/api/vault/thumb", mapOf("vt" to vt, "path" to path, "w" to width.toString()))
 
     fun vaultUpload(vt: String, name: String, streamFactory: () -> InputStream, size: Long, path: String = "") {
         val body = object : RequestBody() {

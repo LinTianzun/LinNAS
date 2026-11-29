@@ -1,8 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"fmt"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -167,47 +166,14 @@ func (s *Server) serveThumbAbs(w http.ResponseWriter, r *http.Request, abs strin
 		return
 	}
 
-	if _, err := os.Stat(out); err != nil {
-		tmp := out + "." + strconv.FormatInt(info.ModTime().UnixNano(), 36) + ".tmp.jpg"
-		args := []string{"-v", "error", "-nostdin"}
-		if isVideoExt(ext) {
-			args = append(args, "-ss", "00:00:02")
-		}
-		args = append(args,
-			"-i", abs,
-			"-frames:v", "1",
-			"-vf", fmt.Sprintf("scale=%d:-2", width),
-			"-q:v", "4",
-			"-f", "image2",
-			"-y", tmp,
-		)
-		cmd := exec.Command(ff, args...)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		if runErr := cmd.Run(); runErr != nil {
-			// 视频首帧在 2s 处可能取不到(短片),退回 0s 再试一次
-			if isVideoExt(ext) {
-				args2 := []string{"-v", "error", "-nostdin", "-i", abs,
-					"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:-2", width),
-					"-q:v", "4", "-f", "image2", "-y", tmp}
-				cmd2 := exec.Command(ff, args2...)
-				if err2 := cmd2.Run(); err2 != nil {
-					_ = os.Remove(tmp)
-					writeErr(w, 500, "生成缩略图失败: "+strings.TrimSpace(stderr.String()))
-					return
-				}
-			} else {
-				_ = os.Remove(tmp)
-				writeErr(w, 500, "生成缩略图失败: "+strings.TrimSpace(stderr.String()))
-				return
-			}
-		}
-		if st, err := os.Stat(tmp); err != nil || st.Size() == 0 {
-			_ = os.Remove(tmp)
-			writeErr(w, 500, "缩略图生成失败")
+	// 生成走全局限流调度器:并发上限、同文件去重、失败短期缓存。
+	if err := s.buildThumb(ff, abs, ext, out, width); err != nil {
+		if errors.Is(err, errThumbRecentlyFailed) {
+			writeErr(w, http.StatusServiceUnavailable, "缩略图生成近期失败,请稍后重试")
 			return
 		}
-		_ = os.Rename(tmp, out)
+		writeErr(w, 500, "生成缩略图失败: "+err.Error())
+		return
 	}
 
 	f, err := os.Open(out)

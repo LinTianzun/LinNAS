@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net"
@@ -39,6 +40,10 @@ type Server struct {
 	organize *organizeManager
 	// playback 按账号保存跨设备播放进度(DataDir/playback.json)。
 	playback *playbackStore
+	// io 给后台重任务(索引扫描/巡检/内容抽取/重复扫描)限流,避免拖慢交互请求。
+	io *ioLimiter
+	// thumbs 调度缩略图生成(并发上限 + 同文件去重 + 失败短期缓存)。
+	thumbs *thumbGen
 }
 
 // NewServer creates the HTTP mux with all routes registered.
@@ -59,156 +64,14 @@ func NewServer(cfg *Config) *Server {
 		content:    &contentIndexer{},
 		organize:   newOrganizeManager(cfg.DataDir),
 		playback:   newPlaybackStore(cfg.DataDir),
+		io:         newIOLimiter(ioSlots),
+		thumbs:     newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
 	}
 
 	api := http.NewServeMux()
-	api.HandleFunc("GET /api/health", s.handleHealth)
-	api.HandleFunc("GET /api/libs", s.handleListLibs)
-	api.HandleFunc("POST /api/libs", s.handleAddLib)
-	api.HandleFunc("DELETE /api/libs", s.handleRemoveLib)
-	api.HandleFunc("GET /api/disks", s.handleDisks)
-	// 总览仪表盘(所有登录角色可访问)
-	api.HandleFunc("GET /api/overview", s.handleOverview)
-	// 跨设备播放进度(按账号隔离,所有登录角色可读写自己的进度)
-	api.HandleFunc("GET /api/playback", s.handlePlaybackGet)
-	api.HandleFunc("POST /api/playback", s.handlePlaybackSet)
-	api.HandleFunc("GET /api/playback/recent", s.handlePlaybackRecent)
-	// 存储空间分析:汇总 / 大文件 / 重复文件候选
-	api.HandleFunc("GET /api/storage/summary", s.handleStorageSummary)
-	api.HandleFunc("GET /api/storage/large", s.handleStorageLarge)
-	api.HandleFunc("POST /api/storage/duplicates/scan", s.handleStorageDupScan)
-	api.HandleFunc("GET /api/storage/duplicates", s.handleStorageDupStatus)
-	// 存储空间趋势(按小时快照)与物理磁盘健康(支持 ?lib=<库ID> 按存储库过滤)
-	api.HandleFunc("GET /api/storage/trend", s.handleStorageTrend)
-	api.HandleFunc("GET /api/disks/health", s.handleDisksHealth)
-	// 校验巡检(批次 2):快速/深度签名,单飞可取消,只报告不修改
-	api.HandleFunc("POST /api/storage/patrol/start", s.handlePatrolStart)
-	api.HandleFunc("GET /api/storage/patrol/status", s.handlePatrolStatus)
-	api.HandleFunc("POST /api/storage/patrol/cancel", s.handlePatrolCancel)
-	api.HandleFunc("GET /api/storage/patrol/last", s.handlePatrolLast)
-	// 自动整理(批次 4):规则 CRUD、预览、执行、撤销与作业历史(仅管理员)
-	api.HandleFunc("GET /api/organize/rules", s.handleOrganizeRules)
-	api.HandleFunc("POST /api/organize/rules", s.handleOrganizeRules)
-	api.HandleFunc("PUT /api/organize/rules", s.handleOrganizeRules)
-	api.HandleFunc("DELETE /api/organize/rules", s.handleOrganizeRuleDelete)
-	api.HandleFunc("POST /api/organize/preview", s.handleOrganizePreview)
-	api.HandleFunc("POST /api/organize/run", s.handleOrganizeRun)
-	api.HandleFunc("POST /api/organize/cancel", s.handleOrganizeCancel)
-	api.HandleFunc("GET /api/organize/status", s.handleOrganizeStatus)
-	api.HandleFunc("GET /api/organize/jobs", s.handleOrganizeJobs)
-	api.HandleFunc("POST /api/organize/undo", s.handleOrganizeUndo)
-	// 告警记录:列表与标记已读(任意登录角色,只影响已读状态)
-	api.HandleFunc("GET /api/alerts", s.handleAlerts)
-	api.HandleFunc("POST /api/alerts/ack", s.handleAlertsAck)
-	api.HandleFunc("GET /api/ls", s.handleList)
-	api.HandleFunc("GET /api/size", s.handleSize)
-	api.HandleFunc("GET /api/info", s.handleInfo)
-	api.HandleFunc("GET /api/subtitle", s.handleSubtitleList)
-	api.HandleFunc("GET /api/subtitle/content", s.handleSubtitleContent)
-	api.HandleFunc("GET /api/raw", s.handleRaw)
-	api.HandleFunc("GET /api/stream", s.handleStream)
-	api.HandleFunc("GET /api/thumb", s.handleThumb)
-	api.HandleFunc("GET /api/search", s.handleSearch)
-	api.HandleFunc("GET /api/search/content", s.handleSearchContent)
-	api.HandleFunc("GET /api/content/status", s.handleContentStatus)
-	api.HandleFunc("GET /api/media", s.handleMedia)
-	api.HandleFunc("GET /api/index/status", s.handleIndexStatus)
-	api.HandleFunc("POST /api/reindex", s.handleReindex)
-	api.HandleFunc("POST /api/index/refresh", s.handleIndexRefresh)
-	api.HandleFunc("POST /api/mkdir", s.handleMkdir)
-	api.HandleFunc("POST /api/rename", s.handleRename)
-	api.HandleFunc("POST /api/delete", s.handleDelete)
-	api.HandleFunc("POST /api/upload/init", s.handleUploadInit)
-	api.HandleFunc("GET /api/upload/status", s.handleUploadStatus)
-	api.HandleFunc("POST /api/upload/chunk", s.handleUploadChunk)
-	api.HandleFunc("POST /api/upload/complete", s.handleUploadComplete)
-	api.HandleFunc("POST /api/upload/abort", s.handleUploadAbort)
-
-	// 目录选择器 / 编辑存储库 / 文件移动复制
-	api.HandleFunc("GET /api/fs/dirs", s.handleFsDirs)
-	api.HandleFunc("POST /api/fs/mkdir", s.handleFsMkdir)
-	api.HandleFunc("POST /api/libs/update", s.handleLibUpdate)
-	api.HandleFunc("POST /api/libs/media-hide", s.handleMediaHide)
-	api.HandleFunc("POST /api/move", s.handleMove)
-	api.HandleFunc("POST /api/copy", s.handleCopy)
-
-	// 系统设置
-	api.HandleFunc("GET /api/settings", s.handleSettingsInfo)
-	api.HandleFunc("POST /api/settings", s.handleSettingsUpdate)
-
-	// 隐私保险箱(隐藏目录 + 密码门禁)
-	api.HandleFunc("GET /api/vault/status", s.handleVaultStatus)
-	api.HandleFunc("POST /api/vault/setup", s.handleVaultSetup)
-	api.HandleFunc("POST /api/vault/password", s.handleVaultChangePassword)
-	api.HandleFunc("POST /api/vault/unlock", s.handleVaultUnlock)
-	api.HandleFunc("POST /api/vault/lock", s.handleVaultLock)
-	api.HandleFunc("GET /api/vault/ls", s.handleVaultList)
-	api.HandleFunc("POST /api/vault/upload", s.handleVaultUpload)
-	api.HandleFunc("GET /api/vault/raw", s.handleVaultRaw)
-	api.HandleFunc("GET /api/vault/thumb", s.handleVaultThumb)
-	api.HandleFunc("POST /api/vault/delete", s.handleVaultDelete)
-	api.HandleFunc("POST /api/vault/mkdir", s.handleVaultMkdir)
-	api.HandleFunc("POST /api/vault/import", s.handleVaultImport)
-	api.HandleFunc("POST /api/vault/export", s.handleVaultExport)
-	api.HandleFunc("POST /api/vault/migrate", s.handleVaultMigrate)
-
-	// 设备管理
-	api.HandleFunc("GET /api/devices", s.handleDevices)
-	api.HandleFunc("POST /api/devices/clear", s.handleDevicesClear)
-
-	// 安全:多用户 / 会话 / 操作日志 / 分享链接
-	api.HandleFunc("GET /api/auth/status", s.handleAuthStatus)
-	api.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
-	api.HandleFunc("GET /api/auth/me", s.handleAuthMe)
-	api.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
-	api.HandleFunc("GET /api/auth/sessions", s.handleAuthSessions)
-	api.HandleFunc("POST /api/auth/revoke", s.handleAuthRevoke)
-	api.HandleFunc("GET /api/users", s.handleUsersList)
-	api.HandleFunc("POST /api/users", s.handleUsersCreate)
-	api.HandleFunc("DELETE /api/users", s.handleUsersDelete)
-	api.HandleFunc("POST /api/users/update", s.handleUsersUpdate)
-	api.HandleFunc("POST /api/users/password", s.handleUsersPassword)
-	api.HandleFunc("GET /api/audit", s.handleAuditList)
-	api.HandleFunc("POST /api/shares", s.handleSharesCreate)
-	api.HandleFunc("GET /api/shares", s.handleSharesList)
-	api.HandleFunc("DELETE /api/shares", s.handleSharesDelete)
-
-	// 远程访问(Tailscale)与开机自启
-	api.HandleFunc("GET /api/remote", s.handleRemoteInfo)
-	api.HandleFunc("POST /api/remote/serve", s.handleRemoteServe)
-	api.HandleFunc("GET /api/autostart", s.handleAutostartGet)
-	api.HandleFunc("POST /api/autostart", s.handleAutostartSet)
-
-	// 回收站
-	api.HandleFunc("GET /api/trash", s.handleTrashList)
-	api.HandleFunc("GET /api/trash/thumb", s.handleTrashThumb)
-	api.HandleFunc("POST /api/trash/restore", s.handleTrashRestore)
-	api.HandleFunc("POST /api/trash/delete", s.handleTrashDelete)
-	api.HandleFunc("POST /api/trash/empty", s.handleTrashEmpty)
-
-	// 维护(立即清理回收站/转码缓存,管理员)
-	api.HandleFunc("POST /api/maintenance/cleanup", s.handleMaintenanceCleanup)
-
-	// 打包下载(文件夹/多选 → zip 流)
-	api.HandleFunc("GET /api/zip", s.handleZip)
-
-	// Android 客户端在线更新(v1.8.0)
-	api.HandleFunc("GET /api/app/version", s.handleAppVersion)
-	api.HandleFunc("GET /api/app/apk", s.handleAppApk)
-
-	// Wake-on-LAN 网络唤醒
-	api.HandleFunc("GET /api/wol", s.handleWolList)
-	api.HandleFunc("POST /api/wol", s.handleWolAdd)
-	api.HandleFunc("DELETE /api/wol", s.handleWolDelete)
-	api.HandleFunc("POST /api/wol/send", s.handleWolSend)
-
-	// 移动热点(手机不在同一网络时,由电脑开热点让手机接入)
-	api.HandleFunc("GET /api/hotspot", s.handleHotspotStatus)
-	api.HandleFunc("POST /api/hotspot", s.handleHotspotAction)
-	// 任意文本二维码(热点 Wi-Fi 扫码加入等)
-	api.HandleFunc("GET /api/qr", s.handleQRText)
-	// 在服务端所在电脑打开系统设置页
-	api.HandleFunc("POST /api/system/open", s.handleOpenSettings)
+	for _, rt := range s.apiRoutes() {
+		api.HandleFunc(rt.Method+" "+rt.Pattern, rt.Handler)
+	}
 
 	s.mux.Handle("/api/", s.recoverPanic(s.withToken(s.auditLog(s.recordDevice(s.logRequests(api))))))
 	s.mux.Handle("/dav/", s.withWebDAVAuth(s.auditWebDAV(s.recordDevice(s.logRequests(http.HandlerFunc(s.handleWebDAV))))))
@@ -263,18 +126,45 @@ func (s *Server) ListenAddr() string {
 	return net.JoinHostPort(s.cfg.Host, strconv.Itoa(s.cfg.Port))
 }
 
+// slowRequestThreshold 超过这个耗时的请求单独打一条 WARN,便于事后找慢接口。
+const slowRequestThreshold = time.Second
+
+// requestIDKey 是 request id 在 context 中的键。
+type requestIDKey struct{}
+
+// requestIDFrom 取出当前请求的 id(未经过 logRequests 时返回空串)。
+func requestIDFrom(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if v, ok := r.Context().Value(requestIDKey{}).(string); ok {
+		return v
+	}
+	return r.Header.Get("X-Request-ID")
+}
+
+// logRequests 为每个请求分配/透传 X-Request-ID,记录访问日志并在慢请求时告警。
+// request id 会写入 context,后续审计条目可反查同一请求。
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rid := r.Header.Get("X-Request-ID")
-		if rid == "" {
+		rid := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		if rid == "" || len(rid) > 64 {
+			// 不信任超长的外部 id,避免日志被塞爆;合法 id 直接透传以便跨端串联。
 			rid = newUploadID()[:12]
 		}
 		w.Header().Set("X-Request-ID", rid)
+		r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, rid))
 		lrw := &loggingResponseWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(lrw, r)
-		log.Printf("req=%s %s %s status=%d dur=%s bytes=%d ip=%s", rid, r.Method, r.URL.Path,
-			lrw.status, time.Since(start).Round(time.Millisecond), lrw.bytes, clientIP(r))
+		dur := time.Since(start)
+		user := currentUserName(r)
+		log.Printf("req=%s %s %s status=%d dur=%s bytes=%d user=%s ip=%s", rid, r.Method, r.URL.Path,
+			lrw.status, dur.Round(time.Millisecond), lrw.bytes, user, clientIP(r))
+		if dur >= slowRequestThreshold {
+			log.Printf("WARN 慢请求 req=%s %s %s status=%d dur=%s bytes=%d user=%s ip=%s",
+				rid, r.Method, r.URL.Path, lrw.status, dur.Round(time.Millisecond), lrw.bytes, user, clientIP(r))
+		}
 	})
 }
 
@@ -463,6 +353,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	resp["ffmpeg"] = map[string]any{"ok": findFFmpeg() != ""}
 	resp["content"] = map[string]any{"enabled": s.index != nil && s.content != nil}
+	// 后台重任务的 IO 限流状态:排队数持续偏高说明后台任务过密,可据此降频。
+	resp["io"] = s.io.Stats()
 	writeJSON(w, 200, resp)
 }
 

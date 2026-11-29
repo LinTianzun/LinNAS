@@ -323,98 +323,111 @@ func (s *Server) patrolOnce(mode, libID string, cancel <-chan struct{}, onProgre
 	now := time.Now().Unix()
 	// 3) 逐个文件计算当前签名并与基线比较。
 	for i := range cands {
-		c := cands[i]
 		select {
 		case <-cancel:
 			res.Cancelled = true
 			return res
 		default:
 		}
-		item := patrolItem{LibID: c.libID, Path: c.vpath, Name: c.name, Size: c.size, ModTime: c.modTime}
-		_, abs, rerr := s.cfg.Resolve(c.vpath)
-		if rerr != nil {
-			item.Reason = "路径无效: " + rerr.Error()
-			res.Failed = append(res.Failed, item)
-			if onProgress != nil {
-				onProgress(i+1, res.Total, c.name)
-			}
-			continue
-		}
-		info, serr := os.Stat(abs)
-		if serr != nil {
-			if os.IsNotExist(serr) {
-				item.Reason = "文件缺失"
-				res.Missing = append(res.Missing, item)
-			} else {
-				item.Reason = "读取失败: " + serr.Error()
-				res.Failed = append(res.Failed, item)
-			}
-			if onProgress != nil {
-				onProgress(i+1, res.Total, c.name)
-			}
-			continue
-		}
-		if info.IsDir() {
-			// 索引标记为文件但磁盘上是目录:视为结构变化。
-			item.Size = 0
-			item.ModTime = info.ModTime().Unix()
-			item.Reason = "内容已变化"
-			res.Changed = append(res.Changed, item)
-			if onProgress != nil {
-				onProgress(i+1, res.Total, c.name)
-			}
-			continue
-		}
-
-		actualSize := info.Size()
-		actualMod := info.ModTime().Unix()
-		var sig string
-		if mode == "deep" {
-			sig, err = deepSig(abs, cancel)
-		} else {
-			sig, err = quickSig(abs, actualSize)
-		}
-		if err != nil {
-			if errors.Is(err, errPatrolCancelled) {
-				res.Cancelled = true
-				return res
-			}
-			item.Reason = "读取失败: " + err.Error()
-			res.Failed = append(res.Failed, item)
-			if onProgress != nil {
-				onProgress(i+1, res.Total, c.name)
-			}
-			continue
-		}
-
-		item.Size = actualSize
-		item.ModTime = actualMod
-		// 签名带算法前缀,避免 quick / deep 交替巡检时被互相当成「内容已变化」。
-		tagged := mode + ":" + sig
-		key := c.libID + "\x00" + c.vpath
-		old, ok := sigMap[key]
-		switch {
-		case !ok || !strings.HasPrefix(old, mode+":"):
-			// 首轮基线(或该文件首次以当前模式巡检):只入库签名,不计入 Changed。
-			if werr := s.upsertFileSig(c.libID, c.vpath, actualSize, actualMod, tagged, now); werr != nil {
-				item.Reason = "写入签名失败: " + werr.Error()
-				res.Failed = append(res.Failed, item)
-			}
-		case old != tagged:
-			item.Reason = "内容已变化"
-			res.Changed = append(res.Changed, item)
-			// 更新基线,避免下次重复报告同一变化。
-			_ = s.upsertFileSig(c.libID, c.vpath, actualSize, actualMod, tagged, now)
-		default:
-			// 一致:仅更新 sig_at。
-			_, _ = s.index.db.Exec(`UPDATE file_sig SET sig_at = ? WHERE lib_id = ? AND path = ?`,
-				now, c.libID, c.vpath)
-		}
-		if onProgress != nil {
-			onProgress(i+1, res.Total, c.name)
+		if s.patrolOne(mode, cands[i], sigMap, now, &res, i, res.Total, cancel, onProgress) {
+			res.Cancelled = true
+			return res
 		}
 	}
 	return res
+}
+
+// patrolOne 校验单个文件:取后台 IO 槽位 → 算签名 → 与基线比较并回写。
+// 返回 cancelled 表示巡检被取消,调用方应整体结束。
+// 用 defer 释放槽位,保证所有提前返回(路径无效/文件缺失/读失败)都不会泄漏槽位。
+func (s *Server) patrolOne(mode string, c patrolCandidate, sigMap map[string]string, now int64,
+	res *patrolResult, idx, total int, cancel <-chan struct{},
+	onProgress func(done, total int, current string)) (cancelled bool) {
+	// 单文件粒度占槽:巡检可能跑几小时,这样重任务之间是交错的,而不是整段独占磁盘。
+	releaseIO := s.io.Acquire(nil)
+	defer releaseIO()
+
+	item := patrolItem{LibID: c.libID, Path: c.vpath, Name: c.name, Size: c.size, ModTime: c.modTime}
+	_, abs, rerr := s.cfg.Resolve(c.vpath)
+	if rerr != nil {
+		item.Reason = "路径无效: " + rerr.Error()
+		res.Failed = append(res.Failed, item)
+		notifyProgress(onProgress, idx, total, c.name)
+		return false
+	}
+	info, serr := os.Stat(abs)
+	if serr != nil {
+		if os.IsNotExist(serr) {
+			item.Reason = "文件缺失"
+			res.Missing = append(res.Missing, item)
+		} else {
+			item.Reason = "读取失败: " + serr.Error()
+			res.Failed = append(res.Failed, item)
+		}
+		notifyProgress(onProgress, idx, total, c.name)
+		return false
+	}
+	if info.IsDir() {
+		// 索引标记为文件但磁盘上是目录:视为结构变化。
+		item.Size = 0
+		item.ModTime = info.ModTime().Unix()
+		item.Reason = "内容已变化"
+		res.Changed = append(res.Changed, item)
+		notifyProgress(onProgress, idx, total, c.name)
+		return false
+	}
+
+	actualSize := info.Size()
+	actualMod := info.ModTime().Unix()
+	var sig string
+	var err error
+	if mode == "deep" {
+		sig, err = deepSig(abs, cancel)
+	} else {
+		sig, err = quickSig(abs, actualSize)
+	}
+	if err != nil {
+		if errors.Is(err, errPatrolCancelled) {
+			return true
+		}
+		item.Reason = "读取失败: " + err.Error()
+		res.Failed = append(res.Failed, item)
+		notifyProgress(onProgress, idx, total, c.name)
+		return false
+	}
+
+	item.Size = actualSize
+	item.ModTime = actualMod
+	// 签名带算法前缀,避免 quick / deep 交替巡检时被互相当成「内容已变化」。
+	tagged := mode + ":" + sig
+	key := c.libID + "\x00" + c.vpath
+	prev, ok := sigMap[key]
+	switch {
+	case !ok || !strings.HasPrefix(prev, mode+":"):
+		// 首轮基线(或该文件首次以当前模式巡检):只入库签名,不计入 Changed。
+		if werr := s.upsertFileSig(c.libID, c.vpath, actualSize, actualMod, tagged, now); werr != nil {
+			item.Reason = "写入签名失败: " + werr.Error()
+			res.Failed = append(res.Failed, item)
+		}
+	case prev != tagged:
+		item.Reason = "内容已变化"
+		res.Changed = append(res.Changed, item)
+		// 更新基线,避免下次重复报告同一变化。
+		_ = s.upsertFileSig(c.libID, c.vpath, actualSize, actualMod, tagged, now)
+	default:
+		// 一致:仅更新 sig_at。
+		_, _ = s.index.db.Exec(`UPDATE file_sig SET sig_at = ? WHERE lib_id = ? AND path = ?`,
+			now, c.libID, c.vpath)
+	}
+	notifyProgress(onProgress, idx, total, c.name)
+	return false
+}
+
+// notifyProgress 是 onProgress 的空值安全包装。
+func notifyProgress(onProgress func(done, total int, current string), idx, total int, name string) {
+	if onProgress != nil {
+		onProgress(idx+1, total, name)
+	}
 }
 
 // loadFileSigs 载入签名基线(键为 libID+"\x00"+virtualPath)。
