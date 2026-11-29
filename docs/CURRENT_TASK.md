@@ -4,7 +4,7 @@
 
 ## 进行中
 
-- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 前两步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`，`MainActivity.kt` 2611→2117 行），单测/构建通过。后续：OPT-14 第三步（拆连接/设置区）+ OPT-22 传输单测。
+- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 三步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`、设置区→`MainActivitySettings.kt`，`MainActivity.kt` 2611→1796 行），单测/构建通过。后续：OPT-14 第四步（拆连接/文件浏览区）+ OPT-22 传输单测。
 
 ## 下一步（待办）
 
@@ -21,6 +21,7 @@
 
 ## 最近完成
 
+- 2026-11-29 Android（未发布）**OPT-14 第三步**：新增 `MainActivitySettings.kt`（338 行，17 个 internal 扩展函数）承接设置页/备份区；`MainActivity.kt` 2117→1796 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第二步**：新增 `MainActivityMedia.kt`（133 行，6 个 internal 扩展函数）承接媒体区；`MainActivity.kt` 2242→2117 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第一步**：新增 `MainActivityTransfers.kt`（388 行，16 个 `internal fun MainActivity.*` 扩展函数）承接传输中心渲染；`MainActivity.kt` 2611→2242 行；14 个成员改 internal；单测 15/15、assembleDebug 通过。
 - 2026-11-29 服务端 **1.9.3 媒体库渲染优化（OPT-02）**：非分组网格分批渲染（`renderMediaListChunked`，每帧≤80 项）+ 条目>200 时 `content-visibility:auto`/`contain-intrinsic-size` 跳过屏外布局绘制；分组模式保持原样。Playwright 实测视频 80 项(virt=false)/图片 712 项(virt=true, cardH=211px)/分组 18 组且 virt=false、0 控制台错误；已替换重启 52700 到 1.9.3。

@@ -1,0 +1,338 @@
+package com.linnas.app
+
+import android.content.Intent
+import android.os.Build
+import android.text.InputType
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
+import com.linnas.app.backup.BackupConfig
+import com.linnas.app.backup.PhotoBackupScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// ---------- 备份 ----------
+
+internal fun MainActivity.setupBackup() {
+    swBackup.isChecked = BackupConfig.enabled(this)
+    swWifi.isChecked = BackupConfig.wifiOnly(this)
+    etBackupDir.setText(BackupConfig.targetDir(this))
+    updateBackupStatus()
+    // 备份目标目录:可直接在媒体库里选文件夹(也仍可手输)
+    findViewById<View>(R.id.btnBackupDir).setOnClickListener {
+        showDirPicker { dir -> etBackupDir.setText(dir) }
+    }
+    setDownloadDir.text = UiPrefs.downloadTreeName(this).ifBlank { "下载目录" }
+    findViewById<View>(R.id.btnDownloadDir).setOnClickListener { showDownloadDirDialog() }
+    findViewById<View>(R.id.btnSaveBackup).setOnClickListener { saveBackup(swBackup.isChecked) }
+    findViewById<View>(R.id.btnBackupNow).setOnClickListener {
+        swBackup.isChecked = true
+        saveBackup(true)
+        ensureMediaPermission()
+        PhotoBackupScheduler.runNow(this)
+        toast("已加入备份任务,后台执行")
+    }
+    if (BackupConfig.enabled(this)) PhotoBackupScheduler.schedule(this)
+}
+
+internal fun MainActivity.saveBackup(enable: Boolean) {
+    val dir = etBackupDir.text?.toString()?.trim().orEmpty().ifBlank { "/lib1/手机备份" }
+    BackupConfig.setTargetDir(this, dir)
+    BackupConfig.setWifiOnly(this, swWifi.isChecked)
+    BackupConfig.setEnabled(this, enable)
+    if (enable) { ensureMediaPermission(); PhotoBackupScheduler.schedule(this); toast("已开启自动备份 → $dir") }
+    else { PhotoBackupScheduler.cancel(this); toast("已关闭自动备份") }
+    updateBackupStatus()
+}
+
+internal fun MainActivity.updateBackupStatus() {
+    val recorded = BackupConfig.uploadedKeyCount(this)
+    backupStatus.text = "上次:${BackupConfig.lastResult(this)}  ·  累计 ${BackupConfig.uploadedCount(this)} 张" +
+        if (recorded > 0) "  ·  已记录 $recorded 个" else ""
+    backupStatus.setOnClickListener { showBackupRecords() }
+}
+
+/** v1.8.0:展示已备份文件清单,回答「备份了哪些 / 会不会重复」。 */
+internal fun MainActivity.showBackupRecords() {
+    val names = BackupConfig.uploadedNames(this)
+    if (names.isEmpty()) {
+        toast("还没有已备份记录")
+        return
+    }
+    val shown = names.takeLast(50).reversed()
+    val sheet = Sheet(this, "已备份文件", "共 ${names.size} 个")
+    sheet.text("已记录 ${names.size} 个已备份文件(按名称去重)。\n重复的同名同大小文件不会再次上传;更换备份目录会重置记录。")
+    if (names.size > shown.size) sheet.text("仅显示最近 ${shown.size} 个:")
+    shown.forEach { n -> sheet.text("· $n") }
+    sheet.danger("清空记录") {
+        sheet.dismiss()
+        BackupConfig.clearUploaded(this)
+        updateBackupStatus()
+        toast("已清空备份记录")
+    }
+    sheet.tonal("关闭") { sheet.dismiss() }
+    sheet.show()
+}
+
+internal fun MainActivity.ensureMediaPermission() {
+    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(
+        android.Manifest.permission.READ_MEDIA_IMAGES,
+        android.Manifest.permission.READ_MEDIA_VIDEO,
+    ) else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+    permLauncher.launch(perms)
+}
+
+// ---------- 设置 ----------
+
+internal fun MainActivity.setupSettings() {
+    findViewById<View>(R.id.btnScan).setOnClickListener { showDiscoveryDialog() }
+    findViewById<View>(R.id.btnManual).setOnClickListener { showManualDialog() }
+    findViewById<View>(R.id.btnChangeToken).setOnClickListener { showTokenDialog() }
+    findViewById<View>(R.id.btnSysInfo).setOnClickListener { showSysInfo() }
+    findViewById<View>(R.id.btnDevices).setOnClickListener { showDevices() }
+    findViewById<View>(R.id.btnVault).setOnClickListener {
+        startActivity(Intent(this, VaultActivity::class.java))
+    }
+    findViewById<View>(R.id.btnTrash).setOnClickListener {
+        startActivity(Intent(this, TrashActivity::class.java))
+    }
+    findViewById<View>(R.id.btnShares).setOnClickListener {
+        startActivity(Intent(this, SharesActivity::class.java))
+    }
+    findViewById<View>(R.id.btnAddLib).setOnClickListener { showAddLibrary() }
+    findViewById<View>(R.id.btnLogin).setOnClickListener { launchLogin() }
+    findViewById<View>(R.id.btnLogout).setOnClickListener { doLogout() }
+    // P2:操作日志页(仅管理员可见)
+    findViewById<View>(R.id.btnAudit).setOnClickListener {
+        startActivity(Intent(this, AuditActivity::class.java))
+    }
+    // v1.7.0:活跃会话 / 用户管理 / 网络唤醒 / 维护与索引 / 存储库管理
+    findViewById<View>(R.id.btnSessions).setOnClickListener {
+        startActivity(Intent(this, SessionsActivity::class.java))
+    }
+    findViewById<View>(R.id.btnUsers).setOnClickListener {
+        startActivity(Intent(this, UserAdminActivity::class.java))
+    }
+    findViewById<View>(R.id.btnWol).setOnClickListener {
+        startActivity(Intent(this, WolActivity::class.java))
+    }
+    findViewById<View>(R.id.btnMaintenance).setOnClickListener {
+        startActivity(Intent(this, MaintenanceActivity::class.java))
+    }
+    findViewById<View>(R.id.btnLibAdmin).setOnClickListener {
+        startActivity(Intent(this, LibraryAdminActivity::class.java))
+    }
+    // v1.8.0 版本检查 / 更新
+    findViewById<View>(R.id.btnVersionCheck).setOnClickListener {
+        startActivity(Intent(this, VersionCheckActivity::class.java))
+    }
+    // v1.8.5 生物识别总开关:只切开关,不校验硬件——没指纹的设备由 authenticate 的降级路径兜底。
+    val swBio = findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.swSettingsBio)
+    swBio.isChecked = BiometricGate.isEnabled(this)
+    swBio.setOnCheckedChangeListener { _, checked ->
+        BiometricGate.setEnabled(this, checked)
+        toast(if (checked) "已开启指纹登录与保险箱解锁" else "已关闭指纹登录与保险箱解锁")
+    }
+    // 分组折叠:高级管理默认收起,点击标题行展开/收起(切换容器可见性 + 文案 + 箭头)
+    val advHeader = findViewById<View>(R.id.rowAdvancedHeader)
+    val advGroup = findViewById<View>(R.id.advancedGroup)
+    val advToggle = findViewById<TextView>(R.id.advancedToggle)
+    val advArrow = findViewById<ImageView>(R.id.advancedArrow)
+    advHeader.setOnClickListener {
+        val expand = advGroup.visibility != View.VISIBLE
+        advGroup.visibility = if (expand) View.VISIBLE else View.GONE
+        advToggle.text = if (expand) "收起" else "展开"
+        advArrow.rotation = if (expand) 90f else 0f
+    }
+}
+
+/** 服务端 /api/audit 仅管理员可用:口令模式视为管理员;多用户模式需 sessionRole==admin。 */
+internal fun MainActivity.canAdmin(): Boolean = !ServerConfig.multiUser || ServerConfig.sessionRole == "admin"
+
+internal fun MainActivity.doLogout() {
+    lifecycleScope.launch {
+        try { withContext(Dispatchers.IO) { client.logout() } } catch (_: Exception) { }
+        ServerConfig.clearSession()
+        bindSettings()
+        toast("已退出登录")
+    }
+}
+
+internal fun MainActivity.showTokenDialog() {
+    val sheet = Sheet(this, "修改访问口令", "至少 4 位;两项都留空 = 取消口令")
+    sheet.input("新口令", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    sheet.input("确认口令", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    sheet.primary("保存") { doSaveToken(sheet) }
+    sheet.onEnter { doSaveToken(sheet) }
+    sheet.show()
+}
+
+internal fun MainActivity.doSaveToken(sheet: Sheet) {
+    val a = sheet.value(0)
+    val b = sheet.value(1)
+    // 允许「两项都留空」清空口令(保留旧的“留空=不设口令”能力);否则长度≥4 且两次一致
+    if (a.isNotEmpty() || b.isNotEmpty()) {
+        if (a.length < 4) { sheet.inputView(0)?.error = "口令至少 4 位"; return }
+        if (a != b) { sheet.inputView(1)?.error = "两次输入不一致"; return }
+    }
+    lifecycleScope.launch {
+        try {
+            withContext(Dispatchers.IO) { client.updateToken(a) }
+            ServerConfig.token = a
+            sheet.dismiss()
+            bindSettings()
+            toast(if (a.isEmpty()) "已取消口令" else "口令已更新")
+        } catch (e: Exception) { toast("失败: ${e.message}") }
+    }
+}
+
+internal fun MainActivity.showSysInfo() {
+    val activity = this
+    lifecycleScope.launch {
+        try {
+            val o = withContext(Dispatchers.IO) { client.settingsInfo() }
+            val idx = o.optJSONObject("index")
+            val sheet = Sheet(activity, "系统信息", "服务端运行状态")
+            sheet.section("应用")
+            sheet.keyValue("版本", o.optString("version"))
+            sheet.keyValue("口令", if (o.optBoolean("tokenSet")) "已设置" else "未设置")
+            sheet.keyValue("保险箱", if (o.optBoolean("vaultExists")) "已创建" else "未创建")
+            sheet.section("设备")
+            sheet.keyValue("多用户", if (o.optBoolean("multiUser")) "已开启(${o.optInt("userCount")} 个用户)" else "未开启")
+            sheet.keyValue("空闲锁屏", "${o.optInt("idleLockMinutes")} 分钟")
+            sheet.section("网络")
+            sheet.keyValue("端口", o.optInt("port").toString())
+            sheet.keyValue("ffmpeg", if (o.optBoolean("ffmpeg")) "可用" else "未安装")
+            sheet.section("存储")
+            sheet.keyValue("存储库", "${o.optInt("libCount")} 个")
+            sheet.keyValue("回收站保留", "${o.optInt("trashRetentionDays")} 天")
+            sheet.keyValue("转码缓存上限", "${o.optInt("transcodeCacheMB")} MB")
+            if (idx != null) {
+                sheet.keyValue("索引扫描中", if (idx.optBoolean("scanning")) "是" else "否")
+                val stats = idx.optJSONObject("stats")
+                if (stats != null) {
+                    sheet.keyValue(
+                        "媒体统计",
+                        "视频 ${stats.optInt("video")} · 图片 ${stats.optInt("image")} · 音乐 ${stats.optInt("audio")}",
+                    )
+                }
+            }
+            sheet.tonal("关闭") { sheet.dismiss() }
+            sheet.show()
+        } catch (e: Exception) { toast("读取失败: ${e.message}") }
+    }
+}
+
+/** 最近活跃时间(秒 → MM-dd HH:mm)。 */
+internal fun MainActivity.fmtLastSeen(sec: Long): String =
+    if (sec <= 0) "-" else java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+        .format(java.util.Date(sec * 1000))
+
+/** 本机局域网 IPv4(用于在设备列表里标「本机」);取不到返回 null。 */
+internal fun MainActivity.localIpv4(): String? = try {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .flatMap { it.inetAddresses.toList() }
+        .firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }
+        ?.hostAddress
+} catch (_: Exception) { null }
+
+/**
+ * 按设备名/UA 猜平台:Android 系关键词与桌面系统关键词都不含时视为未知。
+ * 返回(图标, 平台中文名),只用于展示,不影响任何功能逻辑。
+ * 说明:okhttp 仍归 Android —— 本 App 自己请求的 UA 就是 "okhttp/x"(截图里 192.168.10.3
+ * 那台正是本机),移到脚本类会把本机错标成「命令行/脚本」。python/curl/wget/go-http 这类
+ * 无 android/mobile 的脚本客户端单独归到「命令行/脚本」,避免显示成手机或彻底未知。
+ */
+internal fun MainActivity.devicePlatform(ua: String): Pair<Int, String> {
+    val s = ua.trim().lowercase()
+    if (s.isEmpty()) return Pair(R.drawable.ic_device_unknown, "未知设备")
+    val androidKw = listOf("android", "mobile", "okhttp", "dalvik")
+    // "pc" 是 "crop"/"pci" 的子串会误判,去掉;windows/macintosh/linux/x11/desktop 已足够识别桌面。
+    val desktopKw = listOf("windows", "macintosh", "linux", "x11", "desktop")
+    val scriptKw = listOf("python", "curl", "wget", "go-http", "libwww", "java/")
+    return when {
+        androidKw.any { it in s } -> Pair(R.drawable.ic_device_phone, "Android 手机")
+        scriptKw.any { it in s } -> Pair(R.drawable.ic_device_desktop, "命令行/脚本")
+        desktopKw.any { it in s } -> Pair(R.drawable.ic_device_desktop, "桌面电脑")
+        else -> Pair(R.drawable.ic_device_unknown, "未知设备")
+    }
+}
+
+internal fun MainActivity.showDevices() {
+    val activity = this
+    lifecycleScope.launch {
+        try {
+            val list = withContext(Dispatchers.IO) { client.devices() }
+            val myIp = withContext(Dispatchers.IO) { localIpv4() }
+            val sheet = Sheet(activity, "已连接设备", "共 ${list.size} 台")
+            if (list.isEmpty()) sheet.text("暂无设备记录")
+            for (d in list) {
+                val isMe = !myIp.isNullOrBlank() && d.ip == myIp
+                val value = (if (isMe) "本机 · " else "") + "最近活跃 " + fmtLastSeen(d.last) + " · ${d.count} 次"
+                // v1.8.5:按平台换图标,副标题前缀标明平台,方便一眼区分手机与电脑。
+                // UA 为空时只显示平台,避免出现孤零零的「平台 · 」尾巴。
+                val (icon, platform) = devicePlatform(d.ua)
+                val subtitle = if (d.ua.isBlank()) platform else platform + " · " + d.ua.take(60)
+                sheet.row(icon, d.ip, subtitle = subtitle, value = value)
+            }
+            if (list.isNotEmpty()) sheet.danger("清空记录") { confirmClearDevices(sheet) }
+            sheet.tonal("关闭") { sheet.dismiss() }
+            sheet.show()
+        } catch (e: Exception) { toast("读取失败: ${e.message}") }
+    }
+}
+
+internal fun MainActivity.confirmClearDevices(sheet: Sheet) {
+    val confirm = Sheet(this, "清空设备记录?", "仅清除访问记录,不影响正在使用的设备")
+    confirm.danger("清空") {
+        confirm.dismiss()
+        sheet.dismiss()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { client.clearDevices() }
+                toast("已清空")
+            } catch (e: Exception) { toast("失败: ${e.message}") }
+        }
+    }
+    confirm.tonal("取消") { confirm.dismiss() }
+    confirm.show()
+}
+
+internal fun MainActivity.bindSettings() {
+    // 优先展示服务端自定义名(替代裸 IP);没连上时显示地址或「未连接」。
+    val srvName = Prefs.serverNameFor(ServerConfig.baseUrl).trim()
+    val srvHost = ServerConfig.host().trim()
+    setServer.text = srvName.ifBlank { srvHost }.ifBlank { "未连接" }
+    setServerAddr.text = if (srvName.isBlank()) "" else srvHost
+    setServerAddr.visibility = if (setServerAddr.text.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
+    setToken.text = if (ServerConfig.token.isBlank()) "无口令" else "口令已设置"
+    setServerVersion.text = if (serverVersion.isBlank()) "" else "服务端 v$serverVersion"
+    val appVer = try {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    } catch (_: Exception) { null }
+    setAppVersion.text = "linNas App v" + (appVer ?: "")
+    val loggedIn = ServerConfig.sessionUser.isNotBlank()
+    val lb = findViewById<View>(R.id.btnLogin)
+    val lo = findViewById<View>(R.id.btnLogout)
+    lb.visibility = if (loggedIn) View.GONE else View.VISIBLE
+    lo.visibility = if (loggedIn) View.VISIBLE else View.GONE
+    val who = findViewById<TextView>(R.id.setLoginUser)
+    who.text = if (loggedIn) "已登录:${ServerConfig.sessionUser}(${roleLabel(ServerConfig.sessionRole)})" else "未登录(口令访问)"
+    // P2:操作日志仅管理员可见
+    findViewById<View>(R.id.btnAudit).visibility = if (canAdmin()) View.VISIBLE else View.GONE
+    // v1.7.0:用户管理 / 维护与索引 / 存储库管理 仅管理员可见;会话与网络唤醒所有人可用
+    val adminVisible = if (canAdmin()) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.btnUsers).visibility = adminVisible
+    findViewById<View>(R.id.btnMaintenance).visibility = adminVisible
+    findViewById<View>(R.id.btnLibAdmin).visibility = adminVisible
+    // 高级分组:权限导致高级项全部不可见时,整组标题一并隐藏;否则保持可用
+    val advIds = intArrayOf(
+        R.id.btnAudit, R.id.btnSessions, R.id.btnUsers, R.id.btnWol,
+        R.id.btnMaintenance, R.id.btnLibAdmin, R.id.btnAddLib
+    )
+    val anyAdvanced = advIds.any { findViewById<View>(it).visibility == View.VISIBLE }
+    findViewById<View>(R.id.rowAdvancedHeader).visibility =
+        if (anyAdvanced) View.VISIBLE else View.GONE
+}
