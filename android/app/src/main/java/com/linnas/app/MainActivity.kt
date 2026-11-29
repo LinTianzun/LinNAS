@@ -5,13 +5,10 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -33,7 +30,6 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.linnas.app.backup.BackupConfig
 import com.linnas.app.backup.PhotoBackupScheduler
 import com.linnas.app.transfer.TransferService
@@ -48,7 +44,7 @@ class MainActivity : AppCompatActivity() {
     internal val client = LinNasClient()
 
     /** 扫电脑上的配对二维码,免手输地址。*/
-    private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
+    internal val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
         if (contents.isNullOrBlank()) return@registerForActivityResult
         val s = Discovery.parsePair(contents)
@@ -61,21 +57,6 @@ class MainActivity : AppCompatActivity() {
         connectAndLoad()
     }
 
-    private fun startQrScan() {
-        val opts = ScanOptions().apply {
-            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt("对准电脑 linNas 配对页上的二维码")
-            setBeepEnabled(false)
-            // 扫码页锁定竖屏(与 manifest 覆盖 zxing 的 sensorLandscape 呼应)
-            setOrientationLocked(true)
-        }
-        try {
-            scanLauncher.launch(opts)
-        } catch (e: Exception) {
-            toast("无法打开相机:${e.message}")
-        }
-    }
-
     private lateinit var fileAdapter: FileListAdapter
     internal lateinit var mediaAdapter: MediaGridAdapter
     internal lateinit var mediaFolderAdapter: MediaFolderAdapter
@@ -84,25 +65,25 @@ class MainActivity : AppCompatActivity() {
     internal val mediaFolderStack = mutableListOf<String>()
     internal var mediaFolderEntries: List<Entry> = emptyList()  // 文件夹模式的数据源(当前类型的全部媒体)
 
-    private var libs: List<Library> = emptyList()
+    internal var libs: List<Library> = emptyList()
     internal var curPath: String = ""                    // "" = 存储库根
-    private val crumbs = mutableListOf<Pair<String, String>>() // label -> vpath
-    private var allRows: List<ListRow> = emptyList()
+    internal val crumbs = mutableListOf<Pair<String, String>>() // label -> vpath
+    internal var allRows: List<ListRow> = emptyList()
     private var currentTab = R.id.tab_files
     internal var serverVersion = ""
     private var mediaType = "video"
     internal var mediaAll: List<Entry> = emptyList()   // P2:媒体页当前列表(播放列表来源)
 
     // 视图
-    private lateinit var connDot: View
-    private lateinit var connText: TextView
+    internal lateinit var connDot: View
+    internal lateinit var connText: TextView
     private lateinit var crumbsBar: LinearLayout
     private lateinit var fileList: RecyclerView
     private lateinit var fileGrid: RecyclerView
     private lateinit var filesEmpty: View
     private lateinit var diskInfo: TextView
     private lateinit var gridAdapter: FileGridAdapter
-    private var disksList: List<DiskInfo> = emptyList()
+    internal var disksList: List<DiskInfo> = emptyList()
     private var viewMode = "list"
     private var sortKey = "name"
     private var sortAsc = true
@@ -171,16 +152,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    private fun queryTreeName(uri: Uri): String = try {
-        contentResolver.query(uri, null, null, null, null)?.use { c ->
-            val idx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
-        } ?: uri.lastPathSegment ?: "已选文件夹"
-    } catch (_: Exception) {
-        uri.lastPathSegment ?: "已选文件夹"
-    }
-
-    private val loginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    internal val loginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == RESULT_OK) {
             // 登录成功,继续加载主流程
             connectAndLoad(silent = true)
@@ -409,90 +381,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 连接 ----------
-
-    private fun setConnState(state: String) {
-        val (color, label) = when (state) {
-            "online" -> R.color.mint to "已连接"
-            "connecting" -> R.color.amber to "连接中"
-            else -> R.color.danger to "未连接"
-        }
-        connDot.backgroundTintList = ContextCompat.getColorStateList(this, color)
-        connText.text = label
-    }
-
-    private fun connectAndLoad(silent: Boolean = false) {
-        if (ServerConfig.baseUrl.isBlank()) { showDiscoveryDialog(); return }
-        setConnState("connecting")
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { client.health() }
-            if (!ok) {
-                setConnState("offline")
-                if (libs.isEmpty()) showDiscoveryDialog() else if (!silent) showDiscoveryDialog()
-                return@launch
-            }
-            // M7 多用户:探测 /api/auth/status,未登录则跳登录页
-            val auth = try { withContext(Dispatchers.IO) { client.authStatus() } } catch (_: Exception) { null }
-            val multiUser = auth?.optBoolean("multiUser") == true
-            ServerConfig.multiUser = multiUser
-            if (multiUser && ServerConfig.sessionToken.isBlank()) {
-                launchLogin()
-                return@launch
-            }
-            loadAfterAuth(silent)
-        }
-    }
-
-    internal fun launchLogin() {
-        loginLauncher.launch(Intent(this, LoginActivity::class.java))
-    }
-
-    private fun loadAfterAuth(silent: Boolean = true) {
-        lifecycleScope.launch {
-            val loadedLibs = try { withContext(Dispatchers.IO) { client.libs() } }
-            catch (e: Exception) {
-                if (ServerConfig.multiUser) {
-                    setConnState("offline")
-                    toast(e.message ?: "未登录或登录已过期")
-                    launchLogin()
-                } else {
-                    setConnState("offline")
-                    toast("加载失败: ${e.message}")
-                }
-                return@launch
-            }
-            val loadedDisks = withContext(Dispatchers.IO) { client.disks() }
-            serverVersion = withContext(Dispatchers.IO) { client.version() }
-            // 服务端自定义显示名(如「客厅NAS」):缓存后用于替代 IP 展示。
-            val remoteName = withContext(Dispatchers.IO) { client.serverName() }
-            if (remoteName.isNotBlank()) Prefs.setServerName(ServerConfig.baseUrl, remoteName)
-            withContext(Dispatchers.Main) {
-                libs = loadedLibs
-                disksList = loadedDisks
-                setConnState("online")
-                bindSettings()
-                if (curPath.isEmpty()) showRoot() else loadDir()
-                updateDiskInfo()
-            }
-        }
-    }
-
-    private fun showRoot() {
-        curPath = ""
-        crumbs.clear()
-        allRows = libs.map { ListRow.Lib(it) }
-        renderCrumbs()
-        applyAndSubmit(allRows)
-    }
-
-    private fun enterLib(lib: Library) {
-        curPath = "/${lib.id}"
-        crumbs.clear()
-        crumbs.add("存储库" to "")
-        crumbs.add(lib.name to curPath)
-        loadDir()
-    }
-
     private fun navigateTo(vpath: String) {
         if (vpath.isEmpty()) { showRoot(); return }
         val idx = crumbs.indexOfFirst { it.second == vpath }
@@ -501,7 +389,7 @@ class MainActivity : AppCompatActivity() {
         loadDir()
     }
 
-    private fun loadDir() {
+    internal fun loadDir() {
         val path = curPath
         if (path.isEmpty()) { showRoot(); return }
         lifecycleScope.launch {
@@ -564,7 +452,7 @@ class MainActivity : AppCompatActivity() {
         return map.map { it.key to (it.value as List<Entry>) }
     }
 
-    private fun renderCrumbs() {
+    internal fun renderCrumbs() {
         crumbsBar.removeAllViews()
         if (crumbs.isEmpty()) {
             crumbsBar.addView(chip("存储库", true) { showRoot() })
@@ -1463,66 +1351,6 @@ class MainActivity : AppCompatActivity() {
         render()
     }
 
-    // ---------- 发现 / 手动连接 ----------
-
-    internal fun showDiscoveryDialog() {
-        val sheet = Sheet(this, "发现服务器", "自动搜索同一 WiFi 下的电脑")
-        val status = ScreenUi.note(this, "正在自动搜索(广播 + mDNS + 网段扫描)…")
-        val list = sheet.customArea()
-        list.addView(status)
-        sheet.tonal("手动输入") { sheet.dismiss(); showManualDialog() }
-        sheet.tonal("扫码配对") { sheet.dismiss(); startQrScan() }
-        sheet.show()
-
-        val shown = HashSet<String>()
-        lifecycleScope.launch {
-            val servers = Discovery.discover { s ->
-                runOnUiThread {
-                    if (!shown.add("${s.ip}:${s.port}")) return@runOnUiThread
-                    status.text = "找到 ${shown.size} 台服务器,点一下连接"
-                    val row = layoutInflater.inflate(R.layout.item_server, list, false)
-                    row.findViewById<TextView>(R.id.srvName).text = s.name + " · " + s.ip
-                    row.findViewById<TextView>(R.id.srvMeta).text =
-                        (if (s.version.isNotBlank()) "v${s.version}  ·  " else "") + "点击连接"
-                    row.setOnClickListener {
-                        if (s.name.isNotBlank()) Prefs.setServerName(s.baseUrl, s.name)
-                        ServerConfig.baseUrl = s.baseUrl
-                        sheet.dismiss()
-                        connectAndLoad()
-                    }
-                    list.addView(row)
-                }
-            }
-            if (servers.isEmpty()) {
-                runOnUiThread {
-                    status.text = "没找到服务器。确认电脑端已启动、手机连的是同一个 WiFi;也可点「扫码配对」扫电脑上的二维码。"
-                }
-            }
-        }
-    }
-
-    internal fun showManualDialog() {
-        val sheet = Sheet(this, "手动连接", "输入电脑上 linNas 服务的地址")
-        sheet.input("http://192.168.x.x:52700", ServerConfig.baseUrl.ifBlank { "http://" })
-        sheet.input(
-            "口令(没有可留空)", ServerConfig.token,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-        )
-        sheet.primary("连接") {
-            val addr = sheet.value(0)
-            if (!addr.startsWith("http://") && !addr.startsWith("https://")) {
-                sheet.inputView(0)?.error = "地址需以 http:// 或 https:// 开头"
-                return@primary
-            }
-            ServerConfig.baseUrl = addr
-            ServerConfig.token = sheet.value(1)
-            sheet.dismiss()
-            connectAndLoad()
-        }
-        sheet.tonal("取消") { sheet.dismiss() }
-        sheet.show()
-    }
-
     // ---------- 搜索(当前目录 / 全库) ----------
 
     private fun onSearchChanged() {
@@ -1600,7 +1428,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- 排序 / 视图 / 主题 / 磁盘 ----------
 
     /** 排序后同时喂给列表与网格适配器,并按 viewMode 切换显示。 */
-    private fun applyAndSubmit(rows: List<ListRow>) {
+    internal fun applyAndSubmit(rows: List<ListRow>) {
         val sorted = sortRows(rows)
         fileAdapter.submit(sorted, curPath)
         gridAdapter.submit(sorted, curPath)
@@ -1753,7 +1581,7 @@ class MainActivity : AppCompatActivity() {
         return cell
     }
 
-    private fun updateDiskInfo() {
+    internal fun updateDiskInfo() {
         val text = if (curPath.isNotEmpty()) {
             val libId = curPath.trimStart('/').substringBefore('/')
             val d = disksList.firstOrNull { it.id == libId }

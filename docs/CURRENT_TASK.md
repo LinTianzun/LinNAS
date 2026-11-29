@@ -4,7 +4,7 @@
 
 ## 进行中
 
-- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 三步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`、设置区→`MainActivitySettings.kt`，`MainActivity.kt` 2611→1796 行），单测/构建通过。后续：OPT-14 第四步（拆连接/文件浏览区）+ OPT-22 传输单测。
+- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 四步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`、设置区→`MainActivitySettings.kt`、连接区→`MainActivityConnection.kt`；`MainActivity.kt` 2611→1624 行），单测/构建通过。后续：OPT-14 第五步（文件浏览/行操作区）+ OPT-22 传输单测。
 
 ## 下一步（待办）
 
@@ -21,6 +21,7 @@
 
 ## 最近完成
 
+- 2026-11-29 Android（未发布）**OPT-14 第四步**：新增 `MainActivityConnection.kt`（186 行，10 个 internal 扩展函数）承接连接/登录/发现区；`MainActivity.kt` 1796→1624 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第三步**：新增 `MainActivitySettings.kt`（338 行，17 个 internal 扩展函数）承接设置页/备份区；`MainActivity.kt` 2117→1796 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第二步**：新增 `MainActivityMedia.kt`（133 行，6 个 internal 扩展函数）承接媒体区；`MainActivity.kt` 2242→2117 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第一步**：新增 `MainActivityTransfers.kt`（388 行，16 个 `internal fun MainActivity.*` 扩展函数）承接传输中心渲染；`MainActivity.kt` 2611→2242 行；14 个成员改 internal；单测 15/15、assembleDebug 通过。

@@ -26,7 +26,7 @@
 
 ## 最近改动
 
-- 2026-11-29 Android（未发布）**OPT-14 第三步：拆设置区**：新增 `MainActivitySettings.kt`（338 行，17 个 `internal fun MainActivity.*` 扩展函数：设置页绑定/高级分组折叠、备份设置、访问口令、系统信息、设备管理），`MainActivity.kt` 2117→1796 行；三步累计 2611→1796 行，纯搬移、零行为变更，单测 15/15、assembleDebug 通过。
+- 2026-11-29 Android（未发布）**OPT-14 第四步：拆连接/登录/发现区**：新增 `MainActivityConnection.kt`（186 行，10 个 `internal fun MainActivity.*` 扩展函数：setConnState/connectAndLoad/launchLogin/loadAfterAuth/showRoot/enterLib/startQrScan/queryTreeName/showDiscoveryDialog/showManualDialog），`MainActivity.kt` 1796→1624 行；四步累计 2611→1624 行（减 987），纯搬移、零行为变更（脚本逐函数比对函数体全部一致），单测 15/15、assembleDebug 通过。
 
 - 2026-11-29 服务端 **1.9.3**：**媒体库渲染优化（OPT-02）**——非分组媒体网格改为分批渲染（`renderMediaListChunked`，每帧≤80 项，`mediaRenderToken` 防旧循环，替换原一次性全量 `append`），并对条目>200 时给卡片加 `content-visibility:auto` + 实测 `--media-card-h` 的 `contain-intrinsic-size`，让屏幕外卡片跳过布局/绘制；分组模式与小库保持原样。`server/ui/src/11-media-search-devices.js`、`server/ui/dist/style.css`。Playwright 实测（视频 80 项 / 图片 712 项，`virt` 生效、console 0 错误）；`node --check`、`go build/vet/test` 通过。版本 1.9.2→**1.9.3**，已替换重启本机 52700。
 
