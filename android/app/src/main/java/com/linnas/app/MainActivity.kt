@@ -31,7 +31,6 @@ import com.google.android.material.textfield.TextInputEditText
 import com.journeyapps.barcodescanner.ScanContract
 import com.linnas.app.backup.BackupConfig
 import com.linnas.app.backup.PhotoBackupScheduler
-import com.linnas.app.transfer.TransferService
 import com.linnas.app.upload.UploadService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -323,349 +322,9 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onPause() { super.onPause(); handler.removeCallbacks(poller) }
 
-    // ---------- 行操作 ----------
-
-    private fun onRowOpen(row: ListRow) {
-        when (row) {
-            is ListRow.Lib -> enterLib(row.lib)
-            is ListRow.FileRow -> {
-                val e = row.e
-                val vpNow = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
-                FavoritesStore.touchRecent(this, FavoritesStore.Ref(vpNow, e.name, e.isDir))
-                if (e.isDir) {
-                    val vp = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
-                    crumbs.add(e.name to vp)
-                    curPath = vp
-                    loadDir()
-                } else {
-                    openFile(e)
-                }
-            }
-        }
-    }
-
-    private fun onRowMore(row: ListRow, anchor: View) {
-        if (row !is ListRow.FileRow) return
-        val e = row.e
-        val vp = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
-        val ext = e.name.substringAfterLast('.', "").lowercase()
-        val playable = !e.isDir && (ext in FileListAdapter.VIDEO || ext in FileListAdapter.AUDIO)
-        val offline = OfflineStore.get(this, vp)
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
-        if (canWrite()) {
-            actions += "重命名" to { renameDialog(vp, e.name) }
-            actions += "删除" to { deleteConfirm(vp, e) }
-            actions += "移动到…" to { showDirPicker { dest -> transferEntry(vp, dest, move = true) } }
-            actions += "复制到…" to { showDirPicker { dest -> transferEntry(vp, dest, move = false) } }
-            actions += "移入保险箱" to { confirmMoveToVault(vp, e) }
-            actions += "分享链接…" to {
-                startActivity(Intent(this, SharesActivity::class.java).apply {
-                    putExtra(SharesActivity.EXTRA_INITIAL_VPATH, vp)
-                })
-            }
-        }
-        actions += "详情" to { showInfoDialog(vp, e) }
-        // 普通下载(单文件直下)与打包下载(ZIP)并存;目录只能打包下载。
-        if (!e.isDir) actions += "下载" to { startDownload(client.rawUrl(vp, true), e.name, TransferStore.KIND_DOWNLOAD) }
-        actions += "打包下载(ZIP)" to { downloadZip(vp, e) }
-        if (playable) {
-            when (offline?.status) {
-                OfflineStore.ST_DONE -> actions += "移除离线缓存" to { toggleOffline(vp, e) }
-                OfflineStore.ST_DOWNLOADING, OfflineStore.ST_PAUSED ->
-                    actions += "离线下载中…" to { toggleOffline(vp, e) }
-                else -> actions += "缓存到手机" to { toggleOffline(vp, e) }
-            }
-        }
-        val fav = FavoritesStore.isFavorite(this, vp)
-        actions += (if (fav) "取消收藏" else "收藏") to {
-            val nowFav = FavoritesStore.toggleFavorite(this, FavoritesStore.Ref(vp, e.name, e.isDir))
-            toast(if (nowFav) "已收藏" else "已取消收藏")
-        }
-        showActionSheet(e.name, actions)
-    }
-
-    private fun downloadZip(vp: String, e: Entry) {
-        val base = (if (e.isDir) e.name else e.name.substringBeforeLast('.')).ifBlank { "下载" }
-        val zipName = "$base.zip"
-        startDownload(client.zipUrl(listOf(vp), zipName), zipName, TransferStore.KIND_ZIP)
-    }
-
-    /** 移入保险箱(移动语义):给出确认后调用,已解锁直接用会话 token,否则先密码解锁。 */
-    private fun confirmMoveToVault(vp: String, e: Entry) {
-        val sheet = Sheet(this, "移入保险箱", "「${e.name}」将从存储库移入保险箱并加密存储,之后请在保险箱内查看。")
-        sheet.primary("移入") {
-            sheet.dismiss()
-            moveToVault(vp, e)
-        }
-        sheet.tonal("取消") { sheet.dismiss() }
-        sheet.show()
-    }
-
-    private fun moveToVault(vp: String, e: Entry) {
-        val tok = VaultSession.token()
-        if (!tok.isNullOrBlank()) { doVaultImport(tok, vp, e); return }
-        lifecycleScope.launch {
-            val st = try { withContext(Dispatchers.IO) { client.vaultStatus() } } catch (ex: Exception) {
-                toast("连接失败: ${ex.message}"); return@launch
-            }
-            if (!st.optBoolean("exists")) { toast("服务端尚未创建保险箱,请先进入保险箱创建"); return@launch }
-            val pw = Sheet(this@MainActivity, "解锁保险箱", "输入保险箱密码后把「${e.name}」移入保险箱")
-            pw.input("保险箱密码", inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
-            pw.primary("解锁并移入") {
-                val p = pw.inputView(0)?.text?.toString().orEmpty()
-                lifecycleScope.launch {
-                    val t = try { withContext(Dispatchers.IO) { client.vaultUnlock(p) } } catch (ex: Exception) { "" }
-                    if (t.isBlank()) { pw.inputView(0)?.error = "密码错误"; toast("密码错误"); return@launch }
-                    VaultSession.unlock(this@MainActivity, t)
-                    pw.dismiss()
-                    doVaultImport(t, vp, e)
-                }
-            }
-            pw.tonal("取消") { pw.dismiss() }
-            pw.show()
-        }
-    }
-
-    private fun doVaultImport(tok: String, vp: String, e: Entry) {
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) { client.vaultImport(tok, listOf(vp), "") }
-                toast("已移入保险箱:${e.name}")
-                loadDir()
-            } catch (ex: Exception) { toast("移入失败: ${ex.message}") }
-        }
-    }
-
-    /** v1.8.0 统一入队下载:走 TransferService(可暂停/续传/重试,保存到用户选的目录)。 */
-    private fun startDownload(url: String, name: String, kind: String) {
-        val item = TransferStore.Item(
-            id = java.util.UUID.randomUUID().toString(),
-            title = name,
-            url = url,
-            fileName = name,
-            kind = kind,
-            treeUri = UiPrefs.downloadTreeUri(this),
-        )
-        TransferService.enqueue(this, item)
-        val dest = UiPrefs.downloadTreeName(this).ifBlank { "应用私有目录" }
-        toast("开始下载 $name → $dest")
-        selectTab(2)
-        refreshTransfers()
-    }
-
-    /** P1:/api/info 详情弹窗(文件夹给递归统计,媒体给 ffprobe 技术信息),改为分组 Sheet。 */
-    private fun showInfoDialog(vp: String, e: Entry) {
-        lifecycleScope.launch {
-            val info = try {
-                withContext(Dispatchers.IO) { client.info(vp) }
-            } catch (ex: Exception) {
-                toast("读取详情失败:${ex.message}")
-                return@launch
-            }
-            val sheet = Sheet(this@MainActivity, info.name.ifBlank { e.name }, if (info.isDir) "文件夹详情" else "文件详情")
-            sheet.section("文件")
-            sheet.keyValue("路径", info.path, mono = true)
-            sheet.keyValue("类型", if (info.isDir) "文件夹" else info.kind.ifBlank { info.ext.ifBlank { "文件" } })
-            if (!info.isDir) sheet.keyValue("大小", FileListAdapter.fmtSize(info.size))
-            sheet.keyValue("修改时间", FileListAdapter.fmtDate(info.modTime))
-            if (info.isDir) {
-                sheet.keyValue("包含", "${info.files} 个文件 / ${info.dirs} 个文件夹")
-                sheet.keyValue("总大小", FileListAdapter.fmtSize(info.totalBytes))
-            }
-            // 仅当存在媒体技术信息时才显示「媒体」分组,避免给普通文件塞空行
-            val hasMedia = (info.width > 0 && info.height > 0) || info.duration > 0 || info.fps > 0 ||
-                info.bitRate > 0 || info.videoCodec.isNotBlank() || info.audioCodec.isNotBlank()
-            if (hasMedia) {
-                sheet.section("媒体")
-                if (info.width > 0 && info.height > 0) sheet.keyValue("分辨率", "${info.width}×${info.height}")
-                if (info.duration > 0) sheet.keyValue("时长", fmtDuration(info.duration.toLong()))
-                if (info.fps > 0) sheet.keyValue("帧率", String.format("%.2f", info.fps) + " fps")
-                if (info.bitRate > 0) sheet.keyValue("码率", "${info.bitRate / 1000} kbps")
-                if (info.videoCodec.isNotBlank()) sheet.keyValue("视频编码", info.videoCodec)
-                if (info.audioCodec.isNotBlank()) sheet.keyValue("音频编码", info.audioCodec)
-            }
-            sheet.tonal("关闭") { sheet.dismiss() }
-            sheet.show()
-        }
-    }
-
-    /** P1:离线缓存开关(缓存到手机 / 移除缓存)。 */
-    private fun toggleOffline(vp: String, e: Entry) {
-        when (OfflineStore.get(this, vp)?.status) {
-            OfflineStore.ST_DONE -> {
-                val sheet = Sheet(this, "移除离线缓存", "删除本机缓存的「${e.name}」?服务器上的文件不受影响。")
-                sheet.danger("删除") {
-                    sheet.dismiss()
-                    // 若之前另存到了下载目录,SAF 副本也一并删除
-                    OfflineStore.get(this, vp)?.savedUri?.takeIf { it.isNotBlank() }?.let { deleteLocalUri(it) }
-                    OfflineStore.remove(this, vp)
-                    toast("已移除离线缓存")
-                }
-                sheet.tonal("取消") { sheet.dismiss() }
-                sheet.show()
-            }
-            OfflineStore.ST_DOWNLOADING, OfflineStore.ST_PAUSED -> {
-                toast("已在离线下载中,可到「传输」页管理")
-                selectTab(2)
-            }
-            else -> {
-                lifecycleScope.launch {
-                    if (OfflineDownloader.start(this@MainActivity, vp, e.name, e.size)) {
-                        toast("开始离线缓存:${e.name}")
-                        selectTab(2)
-                    } else {
-                        toast("无法启动离线缓存，请重试")
-                    }
-                }
-            }
-        }
-    }
-
-    private fun fmtDuration(sec: Long): String {
-        val h = sec / 3600
-        val m = (sec % 3600) / 60
-        val s = sec % 60
-        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
-    }
-
-    private fun openFile(e: Entry) {
-        val vp = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)   // P2:跨库搜索结果带绝对 vpath
-        val ext = e.name.substringAfterLast('.', "").lowercase()
-        val transcode = setOf("avi", "rmvb", "rm", "flv", "wmv", "mpg", "mpeg", "vob", "asf", "ogv")
-        try {
-            when {
-                ext in FileListAdapter.VIDEO || ext in FileListAdapter.AUDIO -> lifecycleScope.launch {
-                    // 已离线缓存则直接播本地文件;字幕走服务端 /api/subtitle。
-                    val local = OfflineStore.localFile(this@MainActivity, vp)
-                    val sub = withContext(Dispatchers.IO) { findSubtitle(vp) }
-                    val url = local?.let { "file://" + it.absolutePath } ?: client.rawUrl(vp)
-                    val (pl, idx) = playlistFor(vp)
-                    startPlayer(url, e.name, vp, sub, pl, idx)
-                }
-                ext in transcode -> {
-                    val (pl, idx) = playlistFor(vp)
-                    startPlayer(client.streamUrl(vp), e.name, vp, null, pl, idx)
-                }
-                ext in FileListAdapter.IMAGE ->
-                    openImageGallery(vp, allRows.mapNotNull { (it as? ListRow.FileRow)?.e })
-                else -> {
-                    startDownload(client.rawUrl(vp, true), e.name, TransferStore.KIND_DOWNLOAD)
-                }
-            }
-        } catch (_: Exception) {
-            toast("没有可用的打开方式")
-        }
-    }
-
-    /** 把一组图片交给应用内浏览器(左右滑动切换),currentVp 用于定位起始页。 */
-    private fun openImageGallery(currentVp: String, rows: List<Entry>) {
-        val imgs = rows.filter {
-            !it.isDir && it.name.substringAfterLast('.', "").lowercase() in FileListAdapter.IMAGE
-        }
-        if (imgs.isEmpty()) { toast("没有可浏览的图片"); return }
-        val vpaths = ArrayList<String>()
-        val names = ArrayList<String>()
-        val urls = ArrayList<String>()
-        for (e in imgs) {
-            val vp = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
-            vpaths.add(vp)
-            names.add(e.name)
-            urls.add(client.rawUrl(vp))
-        }
-        ImageActivity.start(this, vpaths, names, urls, vpaths.indexOf(currentVp).coerceAtLeast(0))
-    }
-
-    /** 浏览已缓存的图片(本地 file://,无网也能看)。 */
-    internal fun openOfflineGallery(cur: OfflineStore.Item) {
-        val items = OfflineStore.all(this).filter {
-            it.name.substringAfterLast('.', "").lowercase() in FileListAdapter.IMAGE
-        }
-        val vpaths = ArrayList<String>()
-        val names = ArrayList<String>()
-        val urls = ArrayList<String>()
-        for (item in items) {
-            val f = OfflineStore.localFile(this, item.vpath) ?: continue
-            vpaths.add(item.vpath)
-            names.add(item.name)
-            urls.add("file://" + f.absolutePath)
-        }
-        if (vpaths.isEmpty()) { toast("没有可浏览的缓存图片"); return }
-        ImageActivity.start(this, vpaths, names, urls, vpaths.indexOf(cur.vpath).coerceAtLeast(0))
-    }
-
-    /** P2:从当前浏览上下文(目录列表/全局搜索/媒体页)构建可播放列表,返回 (JSON 数组, 当前下标)。 */
-    internal fun playlistFor(currentVp: String): Pair<String, Int> {
-        val rows: List<Entry> = when {
-            currentTab != R.id.tab_media -> allRows.mapNotNull { (it as? ListRow.FileRow)?.e }
-            // 文件夹模式:选集只在本目录内(和用户看到的列表一致),不再跨目录串台
-            mediaMode == "folder" -> mediaFolderFiles()
-            // 全部模式:一个视频/音乐类型下的全部条目
-            else -> mediaAll
-        }
-        val playable = rows.filter { it ->
-            val x = it.name.substringAfterLast('.', "").lowercase()
-            !it.isDir && (x in FileListAdapter.VIDEO || x in FileListAdapter.AUDIO)
-        }
-        val vps = playable.map { it.vpath ?: (curPath.trimEnd('/') + "/" + it.name) }
-        val idx = vps.indexOf(currentVp)
-        if (idx < 0 || playable.size < 2) return "[]" to -1
-        val arr = StringBuilder("[")
-        for (i in playable.indices) {
-            if (i > 0) arr.append(',')
-            arr.append("{\"name\":\"").append(jsonEscape(playable[i].name))
-                .append("\",\"vpath\":\"").append(jsonEscape(vps[i])).append("\"}")
-        }
-        arr.append(']')
-        return arr.toString() to idx
-    }
-
-    private fun jsonEscape(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
-
-    /** P1:用服务端 /api/subtitle 找同目录字幕(优先中文),返回可播放的 VTT 地址。 */
-    internal fun findSubtitle(vpath: String): String? {
-        val tracks = try {
-            client.subtitles(vpath)
-        } catch (_: Exception) {
-            return null
-        }
-        if (tracks.isEmpty()) return null
-        val pick = tracks.firstOrNull { it.lang.startsWith("zh") } ?: tracks.first()
-        return client.absoluteUrl(pick.url)
-    }
-
-    internal fun startPlayer(url: String, title: String, vpath: String = "", subtitle: String? = null,
-                            playlist: String = "[]", playIndex: Int = -1) {
-        startActivity(Intent(this, PlayerActivity::class.java).apply {
-            putExtra(PlayerActivity.EXTRA_URL, url)
-            putExtra(PlayerActivity.EXTRA_TITLE, title)
-            putExtra(PlayerActivity.EXTRA_VPATH, vpath)
-            subtitle?.let { putExtra(PlayerActivity.EXTRA_SUB, it) }
-            putExtra(PlayerActivity.EXTRA_PLAYLIST, playlist)
-            putExtra(PlayerActivity.EXTRA_PLAY_INDEX, playIndex)
-        })
-    }
-
-    private fun showTopMenu(anchor: View) {
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
-        if (canWrite()) actions += "新建文件夹" to { mkdirDialog() }
-        actions += "批量选择…" to { showBatchSelect() }
-        actions += "重新扫描服务器" to { connectAndLoad(silent = true) }
-        actions += "连接其他服务器" to { showDiscoveryDialog() }
-        actions += "收藏与最近…" to { showFavoritesAndRecents() }
-        actions += "搜索历史…" to { showSearchHistory() }
-        actions += "按类型筛选…" to { chooseTypeFilter() }
-        actions += "按大小筛选…" to { chooseSizeFilter() }
-        actions += "按时间筛选…" to { chooseTimeFilter() }
-        if (hasActiveFilter()) actions += "清除筛选" to {
-            typeFilter = "all"; sizeFilter = "all"; timeFilter = "all"
-            filterFiles(); toast("已清除筛选")
-        }
-        showActionSheet("更多", actions)
-    }
-
     // ---------- 收藏 / 最近 / 搜索历史 / 筛选 ----------
 
-    private fun showFavoritesAndRecents() {
+    internal fun showFavoritesAndRecents() {
         val favs = FavoritesStore.favorites(this)
         val recents = FavoritesStore.recents(this)
         if (favs.isEmpty() && recents.isEmpty()) { toast("还没有收藏或最近访问"); return }
@@ -693,7 +352,7 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun showSearchHistory() {
+    internal fun showSearchHistory() {
         val hist = FavoritesStore.searchHistory(this)
         if (hist.isEmpty()) { toast("暂无搜索历史"); return }
         val sheet = Sheet(this, "搜索历史")
@@ -710,7 +369,7 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun chooseTypeFilter() {
+    internal fun chooseTypeFilter() {
         val keys = arrayOf("all", "dir", "video", "image", "audio", "archive", "other")
         val names = arrayOf("全部", "仅文件夹", "视频", "图片", "音乐", "压缩包", "其他")
         val sheet = Sheet(this, "按类型筛选")
@@ -723,7 +382,7 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun chooseSizeFilter() {
+    internal fun chooseSizeFilter() {
         val keys = arrayOf("all", "lt10m", "b10_100m", "b100m_1g", "gt1g")
         val names = arrayOf("全部", "小于 10MB", "10–100MB", "100MB–1GB", "大于 1GB")
         val sheet = Sheet(this, "按大小筛选")
@@ -736,7 +395,7 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun chooseTimeFilter() {
+    internal fun chooseTimeFilter() {
         val keys = arrayOf("all", "today", "7d", "30d")
         val names = arrayOf("全部", "今天", "近 7 天", "近 30 天")
         val sheet = Sheet(this, "按时间筛选")
@@ -758,7 +417,7 @@ class MainActivity : AppCompatActivity() {
     private fun vpathOf(e: Entry): String = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
 
     /** 多选对话框:勾选若干条目后进入批量操作。 */
-    private fun showBatchSelect(preselect: String? = null) {
+    internal fun showBatchSelect(preselect: String? = null) {
         if (curPath.isEmpty()) { toast("先进入一个存储库"); return }
         val rows = currentEntries()
         if (rows.isEmpty()) { toast("当前目录没有可选条目"); return }
@@ -854,7 +513,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun mkdirDialog() {
+    internal fun mkdirDialog() {
         if (curPath.isEmpty()) { toast("先进入一个存储库"); return }
         val sheet = Sheet(this, "新建文件夹", curPath)
         sheet.input("文件夹名称")
@@ -875,7 +534,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renameDialog(vp: String, oldName: String) {
+    internal fun renameDialog(vp: String, oldName: String) {
         val sheet = Sheet(this, "重命名", "输入新的名称")
         sheet.input("新名称", oldName)
         sheet.primary("确定") { doRename(sheet, vp) }
@@ -895,7 +554,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun deleteConfirm(vp: String, e: Entry) {
+    internal fun deleteConfirm(vp: String, e: Entry) {
         val sheet = Sheet(this, "删除 ${e.name}?", "将移入回收站,可恢复")
         sheet.danger("删除") {
             sheet.dismiss()
@@ -1208,7 +867,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- 移动 / 复制 + 目录选择 ----------
 
-    private fun transferEntry(vp: String, dest: String, move: Boolean) {
+    internal fun transferEntry(vp: String, dest: String, move: Boolean) {
         if (dest == curPath.trimEnd('/')) { toast("已经在这个目录了"); return }
         lifecycleScope.launch {
             try {
@@ -1437,7 +1096,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- 小工具 ----------
 
     /** 统一的「更多」动作面板:改用 Sheet 视觉(拖动条 + 圆角卡片行),替代默认 PopupMenu 的突兀样式。 */
-    private fun showActionSheet(title: String?, actions: List<Pair<String, () -> Unit>>) {
+    internal fun showActionSheet(title: String?, actions: List<Pair<String, () -> Unit>>) {
         val sheet = Sheet(this, title ?: "操作")
         for ((label, action) in actions) {
             val destructive = label.startsWith("删除") || label.startsWith("清空") || label.contains("移除")

@@ -26,6 +26,7 @@
 
 ## 最近改动
 
+- 2026-11-29 Android（未发布）**OPT-14 第六步：拆行操作区**：新增 `MainActivityRows.kt`（353 行，18 个 `internal fun MainActivity.*` 扩展函数：onRowOpen/onRowMore/downloadZip/confirmMoveToVault/moveToVault/doVaultImport/startDownload/showInfoDialog/toggleOffline/fmtDuration/openFile/openImageGallery/openOfflineGallery/playlistFor/jsonEscape/findSubtitle/startPlayer/showTopMenu），`MainActivity.kt` 1459→1118 行；六步累计 2611→1118 行（减 1493），纯搬移、零行为变更（重建校验与实际文件完全相等），11 个方法放宽 internal，单测 37/37、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第五步：拆文件浏览区**：新增 `MainActivityBrowse.kt`（177 行，13 个 `internal fun MainActivity.*` 扩展函数：setupBottomNav/restoreTab/selectTab/handleBack/navigateTo/loadDir/filterFiles/rowMatchesFilters/hasActiveFilter/sortLabelText/groupByFolder/renderCrumbs/chip），`MainActivity.kt` 1624→1459 行；五步累计 2611→1459 行（减 1152），纯搬移、零行为变更，单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第四步：拆连接/登录/发现区**：新增 `MainActivityConnection.kt`（186 行，10 个 `internal fun MainActivity.*` 扩展函数：setConnState/connectAndLoad/launchLogin/loadAfterAuth/showRoot/enterLib/startQrScan/queryTreeName/showDiscoveryDialog/showManualDialog），`MainActivity.kt` 1796→1624 行；四步累计 2611→1624 行（减 987），纯搬移、零行为变更（脚本逐函数比对函数体全部一致），单测 15/15、assembleDebug 通过。
 
