@@ -7,7 +7,7 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Windows 服务端 | 1.9.3 | `server/config.go` 的 `const Version` |
+| Windows 服务端 | 1.9.4 | `server/config.go` 的 `const Version` |
 | Android 客户端 | 1.8.17（versionCode 26） | `android/app/build.gradle.kts` |
 
 ## 里程碑进度
@@ -25,6 +25,10 @@
 - CI：`.github/workflows/ci.yml` 三个任务 —— `go-windows`（测试 / vet / 构建 + Android 单测与 debug 构建并上传产物）、`go-race`（竞态检测）、`android-emulator`（API 34 模拟器跑 `connectedDebugAndroidTest`）。
 
 ## 最近改动
+
+- 2026-11-29 服务端 **1.9.4（OPT-27 Web 总览改版 + 六套主题 + 存储库卡片迁移）**：总览页按参考图重做（hero 横幅 + 40% 环形 + 8 KPI 磁贴 + 两列卡：存储容量概览三段式（非存储库占用/存储库占用/可用）+ 趋势 sparkline + 媒体与内容统计 + 磁盘健康「还剩 X GB 可用」+ 快捷入口 6 方块 + 近期活动）；主题由两套扩为六套（墨绿/墨蓝/琥珀/云白/青瓷/暖沙 + 跟随系统，token 对齐 Android），顶栏单键切换改下拉菜单；存储库操作卡片从首页迁到存储空间页（`renderLibCards` 复用）；`/api/storage/summary` 每库加 `freeMB/totalMB/usedMB`。`server/ui/{src/03-shell,04-overview,12-storage}.js`、`dist/{style.css,index.html,app.js}`、`server/analysis.go`、`server/config.go`。`node --check`、`go build/vet/test`、浏览器实测通过。
+- 2026-11-29 服务端 **1.9.4（OPT-28 搜索目录/日志分页/音乐歌单/保险箱传输记录）**：新增 `GET /api/search`（`type=dir|all`，`IndexHit.isDir`）、`GET /api/audit/paged`（admin，分页+筛选，`/api/audit` 不变）、`GET/POST/PUT/DELETE /api/music/playlists`（按账号隔离）、`GET /api/vault/transfers`（保险箱传输记录与普通审计隔离）。新增 `server/{music_playlists,vault_transfers}.go` + 4 测试；改 10 文件。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿。
+- 2026-11-29 Android（未发布，OPT-26 传输进度条 + 保险箱进度条 + 记录隔离）：上传进度条改为 400ms 定时刷新可见页签 + 分块内进度节流（根因：原来只在手动刷新、5MiB 分块完成才回调）；保险箱下载/导入改 `KIND_VAULT` 类型不进普通下载列表、通知栏脱敏；`VaultActivity` 加传输记录区块 + `LinearProgressIndicator`；`LinNasClient.vaultUpload` 加 `onProgress` 回调（默认空参）。新增 `TransferProgress.kt` + 22 单测。`:app:testDebugUnitTest` 37/37、assembleDebug 通过。
 
 - 2026-11-29 Android（未发布）**OPT-14 第六步：拆行操作区**：新增 `MainActivityRows.kt`（353 行，18 个 `internal fun MainActivity.*` 扩展函数：onRowOpen/onRowMore/downloadZip/confirmMoveToVault/moveToVault/doVaultImport/startDownload/showInfoDialog/toggleOffline/fmtDuration/openFile/openImageGallery/openOfflineGallery/playlistFor/jsonEscape/findSubtitle/startPlayer/showTopMenu），`MainActivity.kt` 1459→1118 行；六步累计 2611→1118 行（减 1493），纯搬移、零行为变更（重建校验与实际文件完全相等），11 个方法放宽 internal，单测 37/37、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第五步：拆文件浏览区**：新增 `MainActivityBrowse.kt`（177 行，13 个 `internal fun MainActivity.*` 扩展函数：setupBottomNav/restoreTab/selectTab/handleBack/navigateTo/loadDir/filterFiles/rowMatchesFilters/hasActiveFilter/sortLabelText/groupByFolder/renderCrumbs/chip），`MainActivity.kt` 1624→1459 行；五步累计 2611→1459 行（减 1152），纯搬移、零行为变更，单测 15/15、assembleDebug 通过。

@@ -640,6 +640,71 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
    主题变量(深/浅)与新增组件
    ============================================================ */
 :root { --track: #1d231f; --topbar-bg: rgba(11, 13, 12, .82); }
+
+/* ---- 墨蓝 blue（对齐 Android t_blue）---- */
+[data-theme="blue"] {
+  --bg: #0B0D11; --bg-soft: #10141B; --panel: #14181F; --panel-2: #1A2029;
+  --line: #2A323E; --line-2: #3A4656; --text: #E9EDF5; --muted: #98A2B3; --faint: #6B7688;
+  --accent: #6EA8FE; --accent-hi: #9AC6FF; --accent-ink: #071021; --accent-soft: rgba(110,168,254,.14);
+  --ok: #59D3A6; --err: #FF7A7A;
+  --radius: 12px; --radius-sm: 9px;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+  --surface-1: #0E1218; --surface-2: #14181F; --surface-3: #1C222C; --line-soft: #222A36;
+  --shadow-1: 0 1px 2px rgba(0,0,0,.38), 0 2px 8px rgba(0,0,0,.26);
+  --shadow-2: 0 2px 6px rgba(0,0,0,.40), 0 10px 28px rgba(0,0,0,.34);
+  --shadow-3: 0 4px 12px rgba(0,0,0,.46), 0 20px 48px rgba(0,0,0,.46);
+  --ease-out: cubic-bezier(.22,1,.36,1); --ease-emph: cubic-bezier(.16,1,.3,1);
+  --track: #1C222C; --topbar-bg: rgba(11,13,17,.86);
+}
+/* ---- 琥珀 amber（对齐 Android t_amber）---- */
+[data-theme="amber"] {
+  --bg: #100D08; --bg-soft: #171109; --panel: #1A150E; --panel-2: #241D13;
+  --line: #3A2F22; --line-2: #4C3E2C; --text: #F4EDE1; --muted: #B3A491; --faint: #857867;
+  --accent: #E7B368; --accent-hi: #F4CC90; --accent-ink: #1A1206; --accent-soft: rgba(231,179,104,.15);
+  --ok: #79E2B6; --err: #FF8A72;
+  --radius: 12px; --radius-sm: 9px;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+  --surface-1: #141009; --surface-2: #1A150E; --surface-3: #241D13; --line-soft: #2C2418;
+  --shadow-1: 0 1px 2px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.30);
+  --shadow-2: 0 2px 6px rgba(0,0,0,.44), 0 10px 28px rgba(0,0,0,.38);
+  --shadow-3: 0 4px 12px rgba(0,0,0,.48), 0 20px 48px rgba(0,0,0,.50);
+  --ease-out: cubic-bezier(.22,1,.36,1); --ease-emph: cubic-bezier(.16,1,.3,1);
+  --track: #241D13; --topbar-bg: rgba(16,13,8,.86);
+}
+/* ---- 青瓷 mono（对齐 Android t_mono，浅色）---- */
+[data-theme="mono"] {
+  --bg: #E8F1ED; --bg-soft: #DDE9E3; --panel: #FFFFFF; --panel-2: #F1F7F4;
+  --line: #C6D9D1; --line-2: #B0C8BD; --text: #0E1A16; --muted: #4C615A; --faint: #7A8D85;
+  --accent: #2E7D6B; --accent-hi: #219A82; --accent-ink: #FFFFFF; --accent-soft: rgba(46,125,107,.13);
+  --ok: #1B7D5A; --err: #C0392B;
+  --radius: 12px; --radius-sm: 9px;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+  --surface-1: #F4F9F6; --surface-2: #FFFFFF; --surface-3: #EDF5F1; --line-soft: #E2EDE8;
+  --shadow-1: 0 1px 2px rgba(24,60,48,.08), 0 2px 8px rgba(24,60,48,.06);
+  --shadow-2: 0 2px 6px rgba(24,60,48,.10), 0 10px 28px rgba(24,60,48,.10);
+  --shadow-3: 0 4px 12px rgba(24,60,48,.12), 0 20px 48px rgba(24,60,48,.14);
+  --ease-out: cubic-bezier(.22,1,.36,1); --ease-emph: cubic-bezier(.16,1,.3,1);
+  --track: #D9E8E1; --topbar-bg: rgba(232,241,237,.88);
+}
+/* ---- 暖沙 warm（对齐 Android t_warm，浅色）---- */
+[data-theme="warm"] {
+  --bg: #FAF6F1; --bg-soft: #F1EADF; --panel: #FFFFFF; --panel-2: #F9F4EE;
+  --line: #E3D8C8; --line-2: #D2C2AC; --text: #1B1712; --muted: #6B6157; --faint: #948A7D;
+  --accent: #A0521B; --accent-hi: #C26A2C; --accent-ink: #FFFFFF; --accent-soft: rgba(160,82,27,.12);
+  --ok: #2E7D52; --err: #C0392B;
+  --radius: 12px; --radius-sm: 9px;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+  --surface-1: #FCF9F5; --surface-2: #FFFFFF; --surface-3: #F5EFE6; --line-soft: #EFE7DA;
+  --shadow-1: 0 1px 2px rgba(60,50,30,.08), 0 2px 8px rgba(60,50,30,.06);
+  --shadow-2: 0 2px 6px rgba(60,50,30,.10), 0 10px 28px rgba(60,50,30,.10);
+  --shadow-3: 0 4px 12px rgba(60,50,30,.12), 0 20px 48px rgba(60,50,30,.14);
+  --ease-out: cubic-bezier(.22,1,.36,1); --ease-emph: cubic-bezier(.16,1,.3,1);
+  --track: #EFE6D8; --topbar-bg: rgba(250,246,241,.88);
+}
 [data-theme="light"] {
   --bg: #f5f3ee;
   --bg-soft: #efece4;
@@ -668,7 +733,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 }
 [data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator,
 [data-theme="light"] input[type="time"]::-webkit-calendar-picker-indicator,
-[data-theme="light"] input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+[data-theme="light"] input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+[data-theme="mono"] input[type="date"]::-webkit-calendar-picker-indicator,
+[data-theme="mono"] input[type="time"]::-webkit-calendar-picker-indicator,
+[data-theme="mono"] input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+[data-theme="warm"] input[type="date"]::-webkit-calendar-picker-indicator,
+[data-theme="warm"] input[type="time"]::-webkit-calendar-picker-indicator,
+[data-theme="warm"] input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   filter: none;
 }
 .topbar { background: var(--topbar-bg); }
@@ -1290,6 +1361,8 @@ dialog.wide { width: min(94vw, 600px); }
 @media (min-width: 980px) {
   #ov-capacity { grid-column: span 7; }
   #ov-content  { grid-column: span 5; }
+  #ov-trend    { grid-column: span 7; }
+  #ov-health   { grid-column: span 5; }
   #ov-actions  { grid-column: span 4; }
   #ov-activity { grid-column: span 8; }
 }
@@ -1647,7 +1720,124 @@ dialog.wide { width: min(94vw, 600px); }
 /* 非分组模式下,媒体卡片用 content-visibility:auto 跳过屏幕外的布局与绘制,
    contain-intrinsic-size 用实测卡片高度(--media-card-h, 由 JS 首次渲染后写入)
    占位,避免滚动条抖动;浏览器不支持时该属性被忽略,行为与原来一致。 */
-.file-list.grid.virt .frow {
-  content-visibility: auto;
-  contain-intrinsic-size: auto var(--media-card-h, 220px);
+/* ============================================================
+   Web/Android 对齐改造（2026-11）：主题菜单 + 总览 hero/KPI/三段容量/磁盘健康
+   ============================================================ */
+
+/* ---- 主题选择器（顶栏）---- */
+.theme-wrap { position: relative; display: inline-flex; }
+.thememenu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 60;
+  min-width: 208px; padding: 7px; border-radius: var(--radius-sm);
+  background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-2);
 }
+.thememenu[hidden] { display: none !important; }
+.thememenu .tm-title { padding: 6px 10px 5px; font-size: 11px; color: var(--faint); letter-spacing: .04em; }
+.tm-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 7px 9px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.tm-item:hover { background: var(--panel-2); }
+.tm-item.active { background: var(--accent-soft); color: var(--accent); }
+.tm-swatch { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid var(--line-2); box-shadow: inset 0 0 0 2px var(--panel); }
+.tm-check { margin-left: auto; color: var(--accent); font-size: 13px; }
+.tm-sep { height: 1px; background: var(--line-soft); margin: 6px 4px; }
+
+/* ---- 总览 hero 横幅 ---- */
+.ov-hero {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  min-height: 132px; padding: 20px 26px; margin: 4px 0 14px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(115deg, var(--surface-2), var(--surface-3) 55%, var(--panel));
+  box-shadow: var(--shadow-1);
+}
+.ov-hero::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(440px 180px at 80% -35%, var(--accent-soft), transparent 70%);
+}
+.ov-hero-main { position: relative; min-width: 0; }
+.ov-hero-status { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.ov-hero-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(88,196,131,.16); }
+.ov-hero-title { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 680; letter-spacing: -.01em; color: var(--text); }
+.ov-hero-sub { margin: 7px 0 0; font-size: 12.5px; color: var(--muted); }
+.ov-hero-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+.ov-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+  border-radius: 999px; font-size: 11.5px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.ov-chip b { color: var(--text); font-weight: 600; }
+.ov-hero-ring { position: relative; flex: none; width: 120px; height: 120px; }
+.ov-ring { position: relative; width: 120px; height: 120px; }
+.ov-ring-svg { width: 120px; height: 120px; transform: rotate(-90deg); }
+.ov-ring-bg { fill: none; stroke: var(--line); stroke-width: 10; }
+.ov-ring-fg {
+  fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round;
+  stroke-dasharray: 326.7; stroke-dashoffset: 326.7;
+  transition: stroke-dashoffset .6s var(--ease-out);
+}
+.ov-ring-txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ov-ring-v { font-size: 24px; font-weight: 680; line-height: 1; font-variant-numeric: tabular-nums; }
+.ov-ring-l { margin-top: 4px; font-size: 11px; color: var(--faint); }
+@media (max-width: 720px) {
+  .ov-hero { padding: 16px; }
+  .ov-hero-title { font-size: 24px; }
+  .ov-hero-ring, .ov-ring, .ov-ring-svg { width: 92px; height: 92px; }
+  .ov-ring-v { font-size: 19px; }
+}
+
+/* ---- KPI 磁贴：两行 × 4，带淡色图标块 ---- */
+.ov-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ov-kpi { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 13px 14px; }
+.ov-kpi-ic { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.ov-kpi-ic.tone-ok { background: rgba(88,196,131,.14); color: var(--ok); }
+.ov-kpi-ic.tone-err { background: rgba(226,96,77,.14); color: var(--err); }
+.ov-kpi-ic .ic { width: 19px; height: 19px; }
+.ov-kpi-txt { min-width: 0; }
+@media (max-width: 1100px) { .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px)  { .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-kpi-ic { width: 32px; height: 32px; } }
+
+/* ---- 三段式容量：非存储占用(橙) / 存储库占用(蓝) / 可用(灰) ---- */
+.ov-triple { display: flex; height: 9px; border-radius: 99px; overflow: hidden; background: var(--line-soft); margin-top: 9px; }
+.ov-triple > i { display: block; height: 100%; transition: width .45s var(--ease-out); }
+.ov-triple > .seg-non  { background: var(--accent); }
+.ov-triple > .seg-used { background: #3B82F6; }
+.ov-triple > .seg-free { background: var(--line-2); }
+.ov-cap-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px;
+  padding-top: 10px; border-top: 1px solid var(--line-soft);
+  font-size: 11.5px; color: var(--muted);
+}
+.ov-cap-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-cap-legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex: none; }
+.ov-cap-legend .lg-non  { background: var(--accent); }
+.ov-cap-legend .lg-used { background: #3B82F6; }
+.ov-cap-legend .lg-free { background: var(--line-2); }
+.ov-cap-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 10px; }
+.ov-cap-total .lbl { font-size: 13.5px; font-weight: 600; }
+.ov-cap-total .val { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---- 磁盘健康：直接展示还剩多少可用 ---- */
+.ov-health-row { padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.ov-health-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.ov-health-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ov-health-name { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; }
+.ov-health-model { color: var(--faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-health-free { color: var(--ok); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov-health-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 11px; color: var(--faint); }
+.ov-health-state { color: var(--ok); }
+.ov-health-state.warn { color: var(--err); }
+.ov-health-bar { margin-top: 7px; height: 6px; border-radius: 99px; overflow: hidden; background: var(--line-soft); }
+.ov-health-bar > i { display: block; height: 100%; border-radius: 99px; background: var(--ok); transition: width .45s var(--ease-out); }
+.ov-health-bar.warn > i { background: var(--err); }
+
+/* ---- 趋势卡 / 卡片链接 ---- */
+#ov-trend .ov-card-body { min-height: 66px; display: flex; align-items: flex-end; }
+.ov-trend-delta { margin-left: auto; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov-trend-delta.up { color: var(--err); }
+.ov-trend-delta.down { color: var(--ok); }
+.ov-trend-delta.flat { color: var(--faint); }
+.ov-card-link { margin-left: auto; font-size: 11.5px; color: var(--accent); text-decoration: none; }
+.ov-card-link:hover { text-decoration: underline; }

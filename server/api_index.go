@@ -18,6 +18,8 @@ func (s *Server) indexUpdate(changes ...IndexChange) {
 
 // filterHits 只保留当前确实存在于存储库所选路径内、且不属于保险箱的条目,
 // 防止索引里残留的旧路径(例如库路径改小前扫到的整盘文件)混进结果。
+// 目录(搜索 type=dir/all 的新能力)只要还在库内且不在保险箱就放行;
+// 文件仍按原逻辑校验真实存在。
 func (s *Server) filterHits(hits []IndexHit) []IndexHit {
 	out := make([]IndexHit, 0, len(hits))
 	for _, h := range hits {
@@ -26,6 +28,10 @@ func (s *Server) filterHits(hits []IndexHit) []IndexHit {
 			continue
 		}
 		if s.inVault(abs) {
+			continue
+		}
+		if h.IsDir {
+			out = append(out, h)
 			continue
 		}
 		if st, serr := os.Stat(abs); serr != nil || st.IsDir() {
@@ -37,7 +43,8 @@ func (s *Server) filterHits(hits []IndexHit) []IndexHit {
 }
 
 // handleSearch 按文件名搜索(全库或指定库)。
-// GET /api/search?q=xxx&lib=lib1&limit=100
+// GET /api/search?q=xxx&lib=lib1&limit=100&type=file|dir|all
+// type 缺省为 file(老客户端行为不变);dir 只搜文件夹,all 两者都搜。
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if s.index == nil {
 		writeErr(w, 503, "索引未启用")
@@ -46,7 +53,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	lib := r.URL.Query().Get("lib")
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	hits, err := s.index.Search(q, lib, limit)
+	scope := parseSearchScope(r.URL.Query().Get("type"))
+	hits, err := s.index.Search(q, lib, limit, scope)
 	if err != nil {
 		writeErr(w, 500, "搜索失败: "+err.Error())
 		return

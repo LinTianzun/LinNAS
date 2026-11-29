@@ -136,6 +136,30 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp">
 
+                <!-- 保险箱传输记录:只在有上传/下载任务时出现(默认 gone),与普通传输页分开 -->
+                <LinearLayout
+                    android:id="@+id/vaultTransferPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="@dimen/space_2"
+                        android:text="传输记录"
+                        android:textColor="?attr/lText"
+                        android:textSize="@dimen/text_md"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/vaultTransferBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
                 <LinearLayout
                     android:id="@+id/vaultList"
                     android:layout_width="match_parent"

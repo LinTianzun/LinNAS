@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
@@ -16,12 +18,14 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.linnas.app.backup.BackupConfig
 import coil.load
 import coil.request.CachePolicy
 import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.linnas.app.backup.BackupConfig
+import com.linnas.app.transfer.TransferService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +40,21 @@ class VaultActivity : AppCompatActivity() {
     private var lastEntries: List<VaultEntry> = emptyList()
     /** 本次进入页面是否用的是还剩 5 分钟免密窗口的会话 token(用于判断失败后要不要退回解锁)。 */
     private var resumedFromSession = false
+
+    /**
+     * 保险箱上传任务表(只在内存里)。
+     *
+     * 为什么不用 TransferStore 记上传:上传不走 TransferService(它只有下载能力),
+     * 而且上传是瞬时任务,进程重启后本来就该消失。下载则复用 TransferStore
+     * (kind=KIND_VAULT),这样能白拿进度、暂停/续传与失败重试。
+     */
+    private val records = VaultTransferRecords()
+
+    /** 传输记录刷新定时器:上传进度是异步回调过来的,得自己定时重画。 */
+    private val transferHandler = Handler(Looper.getMainLooper())
+    private var transferTicker: Runnable? = null
+    private lateinit var transferPanel: View
+    private lateinit var transferBox: LinearLayout
     private lateinit var list: LinearLayout
     private lateinit var hint: TextView
     private lateinit var lockedPanel: View
@@ -47,14 +66,22 @@ class VaultActivity : AppCompatActivity() {
         if (uris.isEmpty()) return@registerForActivityResult
         lifecycleScope.launch {
             for (uri in uris) {
+                val name = queryName(uri) ?: "vault_${System.currentTimeMillis()}"
+                val size = querySize(uri)
+                // 先登记一条记录,上传过程中才有进度条可画
+                val recId = "up_${System.currentTimeMillis()}_${name.hashCode()}"
+                records.add(recId, name, size, VaultTransferDirection.UPLOAD, System.currentTimeMillis())
+                startTransferTicker()
                 try {
-                    val name = queryName(uri) ?: "vault_${System.currentTimeMillis()}"
-                    val size = querySize(uri)
                     withContext(Dispatchers.IO) {
-                        client.vaultUpload(token, name, { contentResolver.openInputStream(uri)!! }, size, vaultPath)
+                        client.vaultUpload(
+                            token, name, { contentResolver.openInputStream(uri)!! }, size, vaultPath,
+                        ) { sent -> records.progress(recId, sent) }
                     }
+                    records.finish(recId)
                     toast("已上传 $name")
                 } catch (e: Exception) {
+                    records.fail(recId, e.message ?: "未知错误")
                     toast("上传失败: ${e.message}")
                 }
             }
@@ -69,6 +96,8 @@ class VaultActivity : AppCompatActivity() {
         setContentView(R.layout.activity_vault)
         list = findViewById(R.id.vaultList)
         hint = findViewById(R.id.vaultHint)
+        transferPanel = findViewById(R.id.vaultTransferPanel)
+        transferBox = findViewById(R.id.vaultTransferBox)
 
         lockedPanel = findViewById(R.id.vaultLocked)
         unlockedPanel = findViewById(R.id.vaultUnlocked)
@@ -106,6 +135,17 @@ class VaultActivity : AppCompatActivity() {
         if (!BiometricGate.isEnabled(this)) {
             BiometricGate.clearSecret(this, vaultPwKey())
         }
+        // 回到页面时把保险箱里的传输记录刷一遍(下载可能是在后台完成的)
+        if (vt != null) {
+            renderTransfers()
+            startTransferTicker()
+        }
+    }
+
+    /** 页面销毁必须停掉定时器,否则 Handler 会一直持有 Activity(内存泄漏)。 */
+    override fun onDestroy() {
+        stopTransferTicker()
+        super.onDestroy()
     }
 
     private fun showLocked() {
@@ -121,6 +161,112 @@ class VaultActivity : AppCompatActivity() {
         unlockedPanel.visibility = View.VISIBLE
         findViewById<View>(R.id.btnVaultMkdir).visibility = View.VISIBLE
         findViewById<View>(R.id.btnVaultPw).visibility = View.VISIBLE
+    }
+
+    // ---------- 传输记录(契约 §5.3) ----------
+
+    /**
+     * 启动传输记录的定时刷新器。
+     *
+     * 为什么需要定时器:上传进度由 LinNasClient.vaultUpload 的回调异步送来,
+     * 下载进度写在 TransferStore 里由后台服务更新,两边都不会主动通知界面。
+     */
+    private fun startTransferTicker() {
+        if (transferTicker != null) return
+        val runnable = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) {
+                    transferTicker = null
+                    return
+                }
+                renderTransfers()
+                // 没有进行中的任务就不必空转,但仍保留已完成的记录要能显示
+                val downloadRunning = vaultTransfers().any {
+                    it.state == TransferStore.ST_RUNNING || it.state == TransferStore.ST_QUEUED
+                }
+                if (!records.hasActive() && !downloadRunning) {
+                    transferTicker = null
+                    return
+                }
+                transferHandler.postDelayed(this, TRANSFER_TICK_MS)
+            }
+        }
+        transferTicker = runnable
+        transferHandler.post(runnable)
+    }
+
+    /** 停掉定时器(onDestroy 必须调用,否则泄漏 Activity)。 */
+    private fun stopTransferTicker() {
+        transferTicker?.let { transferHandler.removeCallbacks(it) }
+        transferTicker = null
+    }
+
+    /** 保险箱里的下载任务(写在 TransferStore 里,kind=KIND_VAULT)。 */
+    private fun vaultTransfers(): List<TransferStore.Item> = vaultTransferItems(TransferStore.all(this))
+
+    /**
+     * 画出保险箱的传输记录:上传来自内存表,下载来自 TransferStore。
+     *
+     * 为什么两类分开存:上传没有 URL、也不需要断点续传;下载要能暂停/续传,
+     * 复用 TransferService 才有这些能力。
+     */
+    private fun renderTransfers() {
+        if (!::transferBox.isInitialized) return
+        val uploads = records.list()
+        val downloads = vaultTransfers()
+        if (uploads.isEmpty() && downloads.isEmpty()) {
+            transferPanel.visibility = View.GONE
+            transferBox.removeAllViews()
+            return
+        }
+        transferPanel.visibility = View.VISIBLE
+        transferBox.removeAllViews()
+        for (rec in uploads) transferBox.addView(buildTransferRow(rec))
+        for (d in downloads) transferBox.addView(buildTransferRow(d))
+    }
+
+    /** 一条传输记录卡片:名称 + 大小 + 进度条 + 状态。 */
+    private fun buildTransferRow(rec: VaultTransferRecord): View {
+        val v = layoutInflater.inflate(R.layout.item_vault_transfer, transferBox, false)
+        v.findViewById<TextView>(R.id.tname).text = rec.name
+        val sizeText = if (rec.size > 0) FileListAdapter.fmtSize(rec.size) else "大小未知"
+        v.findViewById<TextView>(R.id.tstate).text = "${rec.stateText()} · $sizeText"
+        val bar = v.findViewById<LinearProgressIndicator>(R.id.tprog)
+        bar.max = 100
+        val target = rec.percent
+        // 完成后隐藏进度条:满格条会让人以为还在传
+        bar.visibility = if (rec.state == VaultTransferState.DONE) View.GONE else View.VISIBLE
+        if (v.tag != target) {
+            v.tag = target
+            bar.setProgressCompat(target, true)
+        }
+        return v
+    }
+
+    /** 一条下载记录卡片(数据在 TransferStore 里,格式与上传记录一致)。 */
+    private fun buildTransferRow(item: TransferStore.Item): View {
+        val v = layoutInflater.inflate(R.layout.item_vault_transfer, transferBox, false)
+        v.findViewById<TextView>(R.id.tname).text = item.fileName.ifBlank { item.title }
+        val pct = progressPercent(item.done, item.total)
+        val stateText = when (item.state) {
+            TransferStore.ST_DONE -> "已完成"
+            TransferStore.ST_FAILED -> "失败:${item.error}"
+            TransferStore.ST_CANCELLED -> "已取消"
+            TransferStore.ST_PAUSED -> "已暂停 $pct%"
+            TransferStore.ST_QUEUED -> "排队中"
+            else -> "下载中 $pct%"
+        }
+        val sizeText = if (item.total > 0) FileListAdapter.fmtSize(item.total) else "大小未知"
+        v.findViewById<TextView>(R.id.tstate).text = "$stateText · $sizeText"
+        val bar = v.findViewById<LinearProgressIndicator>(R.id.tprog)
+        bar.max = 100
+        val target = if (item.state == TransferStore.ST_DONE) 100 else pct
+        bar.visibility = if (item.state == TransferStore.ST_DONE) View.GONE else View.VISIBLE
+        if (v.tag != target) {
+            v.tag = target
+            bar.setProgressCompat(target, true)
+        }
+        return v
     }
 
     // ---- v1.8.0 指纹快速解锁实现见文件末尾「生物识别快速解锁」小节 ----
@@ -384,7 +530,19 @@ class VaultActivity : AppCompatActivity() {
                     if (!e.isDir) {
                         sheet.row(R.drawable.ic_download, "下载到手机") {
                             sheet.dismiss()
-                            Downloads.enqueue(this@VaultActivity, client.vaultRawUrl(token, rel, download = true), e.name)
+                            // 走 TransferService(而不是系统 DownloadManager):
+                            // 这样才有进度条、暂停/续传与失败重试,并能在保险箱页显示传输记录。
+                            // kind=KIND_VAULT 让普通「传输」页把它过滤掉 —— 保险箱文件名属于隐私。
+                            val item = TransferStore.Item(
+                                id = java.util.UUID.randomUUID().toString(),
+                                title = e.name,
+                                url = client.vaultRawUrl(token, rel, download = true),
+                                fileName = e.name,
+                                kind = TransferStore.KIND_VAULT,
+                                total = e.size,
+                            )
+                            TransferService.enqueue(this@VaultActivity, item)
+                            startTransferTicker()
                             toast("开始下载 ${e.name}")
                         }
                         sheet.row(R.drawable.ic_upload, "导出到存储库…") { exportEntry(e, rel) }
@@ -651,6 +809,9 @@ class VaultActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "VaultActivity"
         private const val KEY_VAULT_PW = "bio_vault_pw"
+
+        /** 传输记录刷新周期(ms):进度是异步回调来的,400ms 足够跟手又不浪费。 */
+        private const val TRANSFER_TICK_MS = 400L
     }
 
     /**

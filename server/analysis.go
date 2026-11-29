@@ -80,11 +80,14 @@ func (s *Server) handleStorageSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type libStat struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		Path  string `json:"path"`
-		Files int64  `json:"files"`
-		Bytes int64  `json:"bytes"`
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Path    string `json:"path"`
+		Files   int64  `json:"files"`
+		Bytes   int64  `json:"bytes"`
+		FreeMB  uint64 `json:"freeMB"`
+		TotalMB uint64 `json:"totalMB"`
+		UsedMB  uint64 `json:"usedMB"`
 	}
 
 	// 先按库聚合索引行(is_dir=0)。
@@ -115,16 +118,30 @@ func (s *Server) handleStorageSummary(w http.ResponseWriter, r *http.Request) {
 
 	libs := make([]libStat, 0, len(s.cfg.Libraries))
 	var totalFiles, totalBytes int64
+	var totalFreeMB, totalTotalMB uint64
 	for _, lib := range s.cfg.Libraries {
 		a := byLib[lib.ID]
-		libs = append(libs, libStat{ID: lib.ID, Name: lib.Name, Path: lib.Path, Files: a.files, Bytes: a.bytes})
+		st := libStat{ID: lib.ID, Name: lib.Name, Path: lib.Path, Files: a.files, Bytes: a.bytes}
+		// 容量按所在卷读取,读不到时留 0(前端据此显示"未知")。
+		if free, total, err := diskUsage(lib.Path); err == nil {
+			st.FreeMB = free / 1e6
+			st.TotalMB = total / 1e6
+			if st.TotalMB > st.FreeMB {
+				st.UsedMB = st.TotalMB - st.FreeMB
+			}
+			totalFreeMB += st.FreeMB
+			totalTotalMB += st.TotalMB
+		}
+		libs = append(libs, st)
 		totalFiles += a.files
 		totalBytes += a.bytes
 	}
 	writeJSON(w, 200, map[string]any{
-		"libs":       libs,
-		"totalFiles": totalFiles,
-		"totalBytes": totalBytes,
+		"libs":        libs,
+		"totalFiles":  totalFiles,
+		"totalBytes":  totalBytes,
+		"totalFreeMB": totalFreeMB,
+		"totalMB":     totalTotalMB,
 	})
 }
 

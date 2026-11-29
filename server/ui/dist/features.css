@@ -1,0 +1,184 @@
+/* features.css — 由「Web 功能增强」任务维护(搜索文件夹 / 操作日志分页 / 音乐自定义歌单)。
+   样式一律走本文件,不改 style.css,避免并行改动冲突。复用 style.css 的 CSS 变量与深浅主题。 */
+
+/* ============================================================
+   1) 搜索:文件夹结果行(.cs-folder-)
+   ============================================================ */
+.cs-folder-row .fi.t-dir { color: var(--accent); }
+.cs-folder-row .fname { color: var(--text); }
+.cs-folder-row { cursor: pointer; }
+.cs-folder-row:hover .spath { color: var(--muted); }
+/* 「全部」档里文件夹组排在前,给一组标题一点视觉分隔 */
+.cs-group .cs-group-title + .cs-group-count { margin-left: 2px; }
+
+/* ============================================================
+   2) 操作日志:筛选栏 + 分页器(.pager-)
+   ============================================================ */
+.pager-filterbar {
+  display: flex; align-items: center; gap: 10px;
+  flex-wrap: wrap; margin: 0 0 12px;
+}
+.pager-qwrap {
+  flex: 1 1 260px; min-width: 200px; max-width: 420px;
+  display: flex; align-items: center; gap: 8px;
+}
+.pager-qwrap input {
+  flex: 1 1 auto; min-width: 0;
+  background: transparent; border: 0; color: var(--text);
+  font: inherit; font-size: 13.5px; outline: none;
+}
+.pager-qwrap input::placeholder { color: var(--faint); }
+.pager-actionsel {
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 6px 10px; font: inherit; font-size: 13px;
+  cursor: pointer; max-width: 200px;
+}
+.pager-actionsel:hover { border-color: var(--line-2); background: var(--panel-2); }
+.pager-actionsel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.pager {
+  display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap; margin: 12px 0 4px;
+  font-size: 12.5px; color: var(--muted);
+}
+.pager-info {
+  font-variant-numeric: tabular-nums;
+  color: var(--faint); margin-right: auto;
+}
+.pager-btn {
+  background: var(--panel); color: var(--muted);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 4px 11px; font: inherit; font-size: 12.5px;
+  cursor: pointer; min-width: 32px;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.pager-btn:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--line-2); }
+.pager-btn.on {
+  background: var(--accent); color: var(--accent-ink);
+  border-color: transparent; font-weight: 600;
+}
+.pager-btn:disabled { opacity: .4; cursor: default; }
+.pager-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pager-ell { color: var(--faint); padding: 0 2px; user-select: none; }
+.pager-size {
+  background: var(--panel); color: var(--muted);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 4px 8px; font: inherit; font-size: 12.5px;
+  cursor: pointer; margin-left: 4px;
+}
+.pager-size:hover { border-color: var(--line-2); color: var(--text); }
+.pager-size:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (max-width: 620px) {
+  .pager-info { flex: 1 0 100%; margin-bottom: 4px; }
+  .pager-size { margin-left: 0; }
+}
+
+/* ============================================================
+   3) 音乐:自定义歌单(.mplaylist-)
+   ============================================================ */
+.mplaylist-bar {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px; margin-bottom: 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}
+.mplaylist-head {
+  display: flex; align-items: center; gap: 10px;
+}
+.mplaylist-label {
+  font-size: 12px; font-weight: 600; color: var(--text);
+  letter-spacing: .02em;
+}
+.mplaylist-new {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-left: auto;
+}
+.mplaylist-new svg.ic { width: 13px; height: 13px; }
+
+.mplaylist-chips {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.mplaylist-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: 11.5px; color: var(--muted);
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px 10px; cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.mplaylist-chip:hover { color: var(--text); border-color: var(--faint); }
+.mplaylist-chip.on {
+  color: var(--accent); background: var(--accent-soft); border-color: transparent;
+}
+.mplaylist-chip-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mplaylist-chip-count {
+  font-size: 10.5px; font-variant-numeric: tabular-nums;
+  padding: 0 6px; border-radius: 999px;
+  background: var(--panel-2); color: var(--faint);
+}
+.mplaylist-chip.on .mplaylist-chip-count { background: var(--accent); color: var(--accent-ink); }
+.mplaylist-tip { font-size: 11.5px; color: var(--faint); }
+
+.mplaylist-tools {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  padding-top: 8px; border-top: 1px solid var(--line-soft);
+}
+.mplaylist-tools .btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; padding: 4px 10px;
+}
+.mplaylist-tools .btn svg.ic { width: 13px; height: 13px; }
+
+/* 「加入歌单」弹出菜单 */
+.mplaylist-menu {
+  position: fixed; z-index: 220; min-width: 190px; max-width: 260px;
+  padding: 6px; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--shadow-3);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.mplaylist-menu-head {
+  font-size: 11px; color: var(--faint);
+  padding: 4px 10px 6px; border-bottom: 1px solid var(--line-soft);
+  margin-bottom: 2px;
+}
+.mplaylist-menu-tip { font-size: 12px; color: var(--faint); padding: 8px 10px; }
+.mplaylist-menu-item {
+  display: flex; align-items: center; gap: 8px;
+  border: 0; background: none; color: var(--text);
+  font: inherit; font-size: 13px; text-align: left;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer;
+}
+.mplaylist-menu-item:hover { background: var(--bg-soft); color: var(--accent); }
+.mplaylist-menu-name {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mplaylist-menu-count {
+  font-size: 10.5px; color: var(--faint);
+  font-variant-numeric: tabular-nums; flex: 0 0 auto;
+}
+.mplaylist-menu-new { color: var(--accent); border-top: 1px solid var(--line-soft); margin-top: 2px; border-radius: 0 0 8px 8px; }
+
+/* 每首歌右侧的「加入歌单 / 移出歌单」小按钮 */
+.music-list .ml-ops {
+  display: inline-flex; align-items: center; gap: 4px;
+  flex: 0 0 auto; opacity: 0;
+  transition: opacity .15s;
+}
+.music-list li:hover .ml-ops { opacity: 1; }
+.music-list .ml-ops .ml-add,
+.music-list .ml-ops .ml-remove {
+  width: 22px; height: 22px; display: grid; place-items: center;
+  border-radius: 6px; font-size: 12px; line-height: 1;
+  color: var(--faint); cursor: pointer;
+  transition: color .15s, background .15s, transform .15s;
+}
+.music-list .ml-ops .ml-add:hover { color: var(--accent); background: var(--accent-soft); transform: scale(1.12); }
+.music-list .ml-ops .ml-remove:hover { color: var(--err); background: rgba(226, 96, 77, .12); transform: scale(1.12); }
+/* 触屏没有 hover,常驻显示这两个入口 */
+@media (hover: none) {
+  .music-list .ml-ops { opacity: 1; }
+}

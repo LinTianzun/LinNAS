@@ -432,6 +432,35 @@ func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.audit.Recent(limit))
 }
 
+// handleAuditPaged 操作日志分页查询(带过滤),Web 端分页器专用。
+// GET /api/audit/paged?offset=0&limit=50&q=&action=
+// 与既有 /api/audit 并存:Android AuditActivity 依赖旧接口返回裸数组,不能动。
+func (s *Server) handleAuditPaged(w http.ResponseWriter, r *http.Request) {
+	const auditPagedMaxLimit = 500 // 一次最多拉 500 条,防止前端把整个日志拖走
+	offset := 0
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n := atoiSafe(v); n > 0 {
+			offset = n
+		}
+	}
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n := atoiSafe(v); n > 0 {
+			limit = n
+		}
+	}
+	if limit > auditPagedMaxLimit {
+		limit = auditPagedMaxLimit
+	}
+	q := r.URL.Query().Get("q")
+	action := r.URL.Query().Get("action")
+	items := s.audit.Page(offset, limit, q, action)
+	total := s.audit.Count(q, action)
+	writeJSON(w, 200, map[string]any{
+		"items": items, "total": total, "offset": offset, "limit": limit,
+	})
+}
+
 func (s *Server) handleSharesCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		VPath         string `json:"vpath"`

@@ -40,6 +40,11 @@ type Server struct {
 	organize *organizeManager
 	// playback 按账号保存跨设备播放进度(DataDir/playback.json)。
 	playback *playbackStore
+	// playlists 按账号保存音乐自定义歌单(DataDir/playlists.json)。
+	playlists *playlistStore
+	// vaultTransfers 保存保险箱专属传输记录(DataDir/vault-transfers.json),
+	// 与普通操作日志分开,避免大文件搬运把日志刷屏。
+	vaultTransfers *vaultTransferStore
 	// io 给后台重任务(索引扫描/巡检/内容抽取/重复扫描)限流,避免拖慢交互请求。
 	io *ioLimiter
 	// thumbs 调度缩略图生成(并发上限 + 同文件去重 + 失败短期缓存)。
@@ -49,23 +54,25 @@ type Server struct {
 // NewServer creates the HTTP mux with all routes registered.
 func NewServer(cfg *Config) *Server {
 	s := &Server{
-		cfg:        cfg,
-		mux:        http.NewServeMux(),
-		uploads:    newUploadSessionStore(),
-		davLocks:   webdav.NewMemLS(),
-		devices:    newDeviceRegistry(),
-		auth:       newAuthStore(cfg.DataDir, cfg.IdleLockMinutes),
-		audit:      newAuditLog(cfg.DataDir),
-		shares:     newShareStore(cfg.DataDir),
-		dup:        newDupScanState(),
-		alerts:     newAlertStore(cfg.DataDir),
-		diskHealth: &diskHealthCache{},
-		patrol:     newPatrolManager(cfg.DataDir),
-		content:    &contentIndexer{},
-		organize:   newOrganizeManager(cfg.DataDir),
-		playback:   newPlaybackStore(cfg.DataDir),
-		io:         newIOLimiter(ioSlots),
-		thumbs:     newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
+		cfg:            cfg,
+		mux:            http.NewServeMux(),
+		uploads:        newUploadSessionStore(),
+		davLocks:       webdav.NewMemLS(),
+		devices:        newDeviceRegistry(),
+		auth:           newAuthStore(cfg.DataDir, cfg.IdleLockMinutes),
+		audit:          newAuditLog(cfg.DataDir),
+		shares:         newShareStore(cfg.DataDir),
+		dup:            newDupScanState(),
+		alerts:         newAlertStore(cfg.DataDir),
+		diskHealth:     &diskHealthCache{},
+		patrol:         newPatrolManager(cfg.DataDir),
+		content:        &contentIndexer{},
+		organize:       newOrganizeManager(cfg.DataDir),
+		playback:       newPlaybackStore(cfg.DataDir),
+		playlists:      newPlaylistStore(cfg.DataDir),
+		vaultTransfers: newVaultTransferStore(cfg.DataDir),
+		io:             newIOLimiter(ioSlots),
+		thumbs:         newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
 	}
 
 	api := http.NewServeMux()
@@ -254,6 +261,15 @@ func (s *Server) authorize(sess *Session, r *http.Request) bool {
 	}
 	// 播放进度是每个账号自己的数据,任意登录角色(含 viewer)都可以读写。
 	if strings.HasPrefix(p, "/api/playback") {
+		return true
+	}
+	// 音乐歌单同样是每个账号自己的数据(按账号隔离),任意登录角色(含 viewer)
+	// 都可以管理自己的歌单;必须放在下面的 viewer 只读规则之前才会生效。
+	if strings.HasPrefix(p, "/api/music/playlists") {
+		return true
+	}
+	// 保险箱传输记录是只读列表,任意登录角色(含 viewer)都可以查看。
+	if p == "/api/vault/transfers" && m == "GET" {
 		return true
 	}
 	// 管理员专属

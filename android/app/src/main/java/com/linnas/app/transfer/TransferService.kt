@@ -194,15 +194,18 @@ class TransferService : Service() {
 
     private suspend fun downloadOne(item: TransferStore.Item) {
         val id = item.id
-        val treeUri = item.treeUri.ifBlank { UiPrefs.downloadTreeUri(this) }
+        // 保险箱下载强制存应用私有目录:文件名属于隐私内容,不能落到用户选的公共文件夹里。
+        val treeUri = if (item.kind == TransferStore.KIND_VAULT) "" else item.treeUri.ifBlank { UiPrefs.downloadTreeUri(this) }
         val fileName = safeName(item.fileName.ifBlank { "下载" })
         val mime = item.mime.ifBlank { guessMime(fileName) }
+        // 保险箱文件名属于隐私:通知栏是系统公开区域,不能出现真实文件名(契约 §5.2)。
+        val notifyTitle = if (item.kind == TransferStore.KIND_VAULT) "保险箱文件" else item.title
 
         TransferStore.put(this, item.copy(
             state = TransferStore.ST_RUNNING, error = "", done = 0,
             total = item.total, speedBps = 0, updatedAt = System.currentTimeMillis(),
         ))
-        updateNotify(item.title, 0, true)
+        updateNotify(notifyTitle, 0, true)
         val speed = SpeedMeter()
 
         // 私有目录下载支持断点续传;SAF 目标每次从头写(系统文档接口不支持在已有文件里定位)。
@@ -268,7 +271,7 @@ class TransferService : Service() {
                             total = if (total > 0) total else 0,
                             speedBps = bps, updatedAt = now,
                         ) ?: item)
-                        updateNotify(item.title, percent(doneNow, total), total <= 0)
+                        updateNotify(notifyTitle, percent(doneNow, total), total <= 0)
                     }
                 }
                 if (expected > 0 && received != expected) throw IOException("下载不完整($received/$expected 字节),可重试")
@@ -296,7 +299,7 @@ class TransferService : Service() {
                     createdAt = item.createdAt, speedBps = 0,
                     updatedAt = System.currentTimeMillis(),
                 ))
-                updateNotify("已下载 ${item.title}", 100, false)
+                updateNotify("已下载 $notifyTitle", 100, false)
             }
         } catch (e: Cancelled) {
             out?.let { runCatching { it.close() } }
@@ -312,7 +315,7 @@ class TransferService : Service() {
             TransferStore.get(this, id)?.let {
                 TransferStore.put(this, it.copy(state = TransferStore.ST_PAUSED, done = saved))
             }
-            updateNotify("已暂停 ${item.title}", 0, false)
+            updateNotify("已暂停 $notifyTitle", 0, false)
         } catch (e: Exception) {
             out?.let { runCatching { it.close() } }
             if (treeUri.isNotBlank()) {
@@ -327,7 +330,7 @@ class TransferService : Service() {
                     ))
                 }
             }
-            updateNotify("下载失败 ${item.title}:$msg", 0, false)
+            updateNotify("下载失败 $notifyTitle:$msg", 0, false)
         }
     }
 

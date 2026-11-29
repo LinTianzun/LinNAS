@@ -68,7 +68,7 @@ func TestUploadSessionPrune(t *testing.T) {
 	us := newUploadSessionStore()
 	part := dir + "/file.bin.part"
 	us.sessions["old"] = &uploadSession{ID: "old", DestAbs: dir + "/file.bin", StartedAt: 1}
-	us.sessions["new"] = &uploadSession{ID: "new", DestAbs: dir + "/new.bin", StartedAt: 1<<60}
+	us.sessions["new"] = &uploadSession{ID: "new", DestAbs: dir + "/new.bin", StartedAt: 1 << 60}
 	if err := os.WriteFile(part, []byte("partial"), 0o644); err != nil {
 		t.Fatal(err)
 	}

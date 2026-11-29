@@ -322,20 +322,76 @@ document.addEventListener("keydown", (e) => {
   primary.click();
 });
 
-/* ============================================================ 主题 */
+/* ============================================================ 主题（6 套 + 跟随系统） */
+const THEMES = [
+  { id: "dark",  name: "墨绿", swatch: "#06100C", dark: true,  meta: "#0b0d0c" },
+  { id: "blue",  name: "墨蓝", swatch: "#0B0D11", dark: true,  meta: "#0B0D11" },
+  { id: "amber", name: "琥珀", swatch: "#100D08", dark: true,  meta: "#100D08" },
+  { id: "light", name: "云白", swatch: "#F4F6FA", dark: false, meta: "#f5f3ee" },
+  { id: "mono",  name: "青瓷", swatch: "#E8F1ED", dark: false, meta: "#E8F1ED" },
+  { id: "warm",  name: "暖沙", swatch: "#FAF6F1", dark: false, meta: "#FAF6F1" },
+];
 function resolvedTheme() {
   if (state.theme === "system") return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  return state.theme;
+  return THEMES.some((t) => t.id === state.theme) ? state.theme : "dark";
 }
 function applyTheme() {
   const r = resolvedTheme();
   document.documentElement.dataset.theme = r;
-  document.querySelector('meta[name="theme-color"]').setAttribute("content", r === "light" ? "#f5f3ee" : "#0b0d0c");
+  const meta = THEMES.find((t) => t.id === r) || THEMES[0];
+  const mt = document.querySelector('meta[name="theme-color"]');
+  if (mt) mt.setAttribute("content", meta.meta);
   const btn = $("#btn-theme");
-  if (btn) { btn.innerHTML = svgIcon(r === "light" ? "moon" : "sun"); btn.title = r === "light" ? "切换到深色" : "切换到浅色"; }
+  if (btn) { btn.innerHTML = svgIcon(meta.dark ? "moon" : "sun"); btn.title = "主题"; }
+  renderThemeMenu();
 }
-function setTheme(t) { state.theme = t; localStorage.setItem("linnas_theme", t); applyTheme(); }
-$("#btn-theme").onclick = () => setTheme(resolvedTheme() === "light" ? "dark" : "light");
+function setTheme(t) { state.theme = t; localStorage.setItem("linnas_theme", t); applyTheme(); closeThemeMenu(); }
+function renderThemeMenu() {
+  const menu = $("#thememenu");
+  if (!menu) return;
+  menu.innerHTML = "";
+  const title = document.createElement("div");
+  title.className = "tm-title"; title.textContent = "主题";
+  menu.appendChild(title);
+  for (const th of THEMES) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tm-item" + (state.theme === th.id ? " active" : "");
+    b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", state.theme === th.id ? "true" : "false");
+    const sw = document.createElement("span"); sw.className = "tm-swatch"; sw.style.background = th.swatch;
+    const nm = document.createElement("span"); nm.textContent = th.name;
+    b.appendChild(sw); b.appendChild(nm);
+    if (state.theme === th.id) { const ck = document.createElement("span"); ck.className = "tm-check"; ck.textContent = "✓"; b.appendChild(ck); }
+    b.onclick = () => setTheme(th.id);
+    menu.appendChild(b);
+  }
+  const sep = document.createElement("div"); sep.className = "tm-sep"; menu.appendChild(sep);
+  const sys = document.createElement("button");
+  sys.type = "button"; sys.className = "tm-item" + (state.theme === "system" ? " active" : "");
+  sys.setAttribute("role", "menuitemradio"); sys.setAttribute("aria-checked", state.theme === "system" ? "true" : "false");
+  const sy = document.createElement("span"); sy.className = "tm-swatch"; sy.style.background = "linear-gradient(135deg,#F4F6FA 50%,#0B0D11 50%)";
+  const sn = document.createElement("span"); sn.textContent = "跟随系统";
+  sys.appendChild(sy); sys.appendChild(sn);
+  if (state.theme === "system") { const ck = document.createElement("span"); ck.className = "tm-check"; ck.textContent = "✓"; sys.appendChild(ck); }
+  sys.onclick = () => setTheme("system");
+  menu.appendChild(sys);
+}
+function closeThemeMenu() {
+  const menu = $("#thememenu"); const btn = $("#btn-theme");
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+function toggleThemeMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = $("#thememenu"); const btn = $("#btn-theme");
+  if (!menu) return;
+  const open = menu.hidden;
+  menu.hidden = !open;
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) renderThemeMenu();
+}
+const themeBtn = $("#btn-theme");
+if (themeBtn) themeBtn.onclick = toggleThemeMenu;
+document.addEventListener("click", (e) => { const wrap = $("#theme-wrap"); if (wrap && !wrap.contains(e.target)) closeThemeMenu(); });
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (state.theme === "system") applyTheme(); });
 
 /* ============================================================ 连接状态 */
@@ -424,27 +480,21 @@ function renderSidebar() {
   $("#btn-shares").hidden = !(isAdm || (logged && canWrite()));
 }
 
-function renderHome() {
-  const cards = $("#lib-cards");
-  const sub = $("#home-sub");
-  cards.innerHTML = "";
-  const libs = state.libs;
+/* 存储库操作卡片：供「存储库」页与「存储空间」页共用的渲染器 */
+function renderLibCards(container, opts) {
+  if (!container) return;
+  opts = opts || {};
+  container.innerHTML = "";
+  const libs = state.libs || [];
   if (!libs.length) {
-    sub.textContent = "";
-    cards.appendChild(emptyState("drive", "还没有存储库", "添加 H:\\、I:\\ 等目录,手机和浏览器就能开始上传、播放。", true));
+    if (opts.emptyHint) container.appendChild(emptyState("drive", "还没有存储库", opts.emptyHint, false));
     return;
   }
-  let totalFree = 0, totalAll = 0, diskCount = 0;
-  for (const d of state.disks) { if (d.totalMB) { totalFree += d.freeMB * 1e6; totalAll += d.totalMB * 1e6; diskCount++; } }
-  sub.textContent = diskCount
-    ? `${libs.length} 个存储库 · 共 ${fmtSize(totalAll)} 容量,剩余 ${fmtSize(totalFree)} 可用`
-    : `${libs.length} 个存储库 · 磁盘信息暂不可用`;
-
   for (const lib of libs) {
     const d = diskOf(lib.id);
+    const pct = d && d.totalMB ? Math.max(0, Math.min(100, Math.round((d.freeMB / d.totalMB) * 100))) : 0;
     const card = document.createElement("div");
     card.className = "lib-card" + (d ? "" : " offline");
-    const pct = d && d.totalMB ? Math.min(100, Math.round((d.freeMB / d.totalMB) * 100)) : 0;
     card.innerHTML = `
       <div class="lc-top">
         <div class="lc-disc">${svgIcon("drive")}</div>
@@ -478,8 +528,21 @@ function renderHome() {
       try { await api("/api/libs?id=" + enc(lib.id), { method: "DELETE" }); state.curLib = null; showHome(); await loadLibs(); await loadDisks(); toast("已移除"); }
       catch (e) { toast("失败: " + e.message); }
     };
-    cards.appendChild(card);
+    container.appendChild(card);
   }
+}
+
+function renderHome() {
+  const cards = $("#lib-cards");
+  const sub = $("#home-sub");
+  if (!cards) return;
+  const libs = state.libs || [];
+  let totalFree = 0, totalAll = 0, diskCount = 0;
+  for (const d of state.disks) { if (d.totalMB) { totalFree += d.freeMB * 1e6; totalAll += d.totalMB * 1e6; diskCount++; } }
+  sub.textContent = diskCount
+    ? `${libs.length} 个存储库 · 共 ${fmtSize(totalAll)} 容量,剩余 ${fmtSize(totalFree)} 可用`
+    : (libs.length ? `${libs.length} 个存储库 · 磁盘信息暂不可用` : "");
+  renderLibCards(cards, { emptyHint: "添加 H:\\、I:\\ 等目录,手机和浏览器就能开始上传、播放。" });
 }
 
 function emptyState(icon, title, hint, withAdd) {
@@ -581,7 +644,8 @@ async function loadOverview() {
     const ov = await api("/api/overview");
     state.overview = ov || {};
     renderOverview(state.overview);
-    loadOverviewSparkline(seq); // 异步补绘迷你趋势;接口不可用时静默跳过
+    loadOverviewSparkline(seq); // 异步补绘趋势；接口不可用时静默跳过
+    loadOverviewHealth(seq);   // 异步补绘磁盘健康剩余可用
   } catch (e) {
     state.overview = null;
     if (sub) sub.textContent = "无法读取总览数据";
@@ -615,115 +679,154 @@ function renderOverview(ov) {
   const freeB = (totals.freeMB || 0) * 1e6;
   const usedB = Math.max(0, totalB - freeB);
   let usedPct = Number(totals.usedPct);
-  if (!isFinite(usedPct)) usedPct = totalB ? Math.round((usedB / totalB) * 100) : 0;
-  usedPct = Math.max(0, Math.min(100, Math.round(usedPct)));
+  if (!isFinite(usedPct)) usedPct = totalB > 0 ? (usedB / totalB) * 100 : 0;
+  usedPct = Math.max(0, Math.min(100, usedPct));
+  const pctText = (Math.round(usedPct * 10) / 10).toFixed(usedPct % 1 === 0 ? 0 : 1);
 
-  // 副标题
+  // 三段式容量：非存储占用 = 磁盘已用 - 存储库索引占用；存储库占用 = 各库索引字节和
+  const libBytesB = libs.reduce((s, l) => s + (Number(l.bytes) || 0), 0);
+  const libUsedB = Math.min(libBytesB, usedB);
+  const nonLibB = Math.max(0, usedB - libUsedB);
+  const seg = (v) => totalB > 0 ? Math.max(0, Math.min(100, (v / totalB) * 100)) : 0;
+
   const sub = $("#ov-sub");
-  if (sub) sub.textContent = `${libs.length} 个存储库 · ${totals.files || 0} 个文件 · 已用 ${usedPct}%`;
+  if (sub) sub.textContent = `${libs.length} 个存储库 · ${totals.files || 0} 个文件 · 已用 ${pctText}%`;
 
-  // 告警条(逐条)
-  const alertBox = $("#ov-alerts");
-  if (alertBox) {
-    alertBox.innerHTML = "";
-    for (const a of alerts) {
-      const el = ovEl("div", "ov-alert " + (a && a.level === "warn" ? "warn" : "info"));
-      el.appendChild(ovEl("span", "ov-alert-ic", a && a.level === "warn" ? "!" : "i"));
-      el.appendChild(ovEl("span", "ov-alert-txt", (a && a.text) || ""));
-      alertBox.appendChild(el);
+  // hero 横幅
+  const heroTitle = $("#ov-hero-title");
+  if (heroTitle) heroTitle.textContent = state.serverName || "LinNasPro";
+  const heroSub = $("#ov-hero-sub");
+  if (heroSub) heroSub.textContent = "所有文件都保存在你自己的硬盘上，局域网内随时访问。";
+  const heroStatus = $("#ov-hero-status");
+  if (heroStatus) heroStatus.textContent = "家庭云盘 · 运行中";
+  const chips = $("#ov-hero-chips");
+  if (chips) {
+    chips.innerHTML = "";
+    const chipData = [
+      ["版本", ov.version || state.version || "—"],
+      ["存储库", `${libs.length} 个`],
+      ["设备在线", `${devices.count || 0} 台`],
+      ["索引", idx ? (idx.scanning ? "扫描中" : (idx.fileCount ? "就绪" : "未扫描")) : "未启用"],
+    ];
+    for (const [k, v] of chipData) {
+      const c = ovEl("span", "ov-chip");
+      c.appendChild(ovEl("span", null, k));
+      c.appendChild(ovEl("b", null, v));
+      chips.appendChild(c);
     }
-    // 有未读告警时,在条内右侧提供「全部已读」
-    if ((Number(ov.unreadAlerts) || 0) > 0) {
-      const ackBtn = document.createElement("button");
-      ackBtn.className = "btn small";
-      ackBtn.textContent = "全部已读";
-      ackBtn.onclick = async () => {
-        ackBtn.disabled = true;
-        try {
-          await api("/api/alerts/ack", { method: "POST", body: { ids: [], all: true } });
-          await loadOverview();
-        } catch (e) {
-          ackBtn.disabled = false;
-          toast("失败: " + (e && e.message ? e.message : "未知错误"));
-        }
+  }
+  const ringV = $("#ov-ring-v");
+  if (ringV) ringV.textContent = pctText + "%";
+  const ringFg = $("#ov-ring-fg");
+  if (ringFg) {
+    const C = 2 * Math.PI * 52; // r=52，与 index.html 中 circle 一致
+    ringFg.style.strokeDasharray = String(C);
+    ringFg.style.strokeDashoffset = String(C * (1 - usedPct / 100));
+  }
+
+  // 告警
+  const alertsEl = $("#ov-alerts");
+  if (alertsEl) {
+    alertsEl.innerHTML = "";
+    for (const a of alerts) {
+      const el = ovEl("div", "ov-alert " + (a.level === "warn" || a.level === "error" ? "warn" : "info"));
+      el.appendChild(ovEl("span", "ov-alert-ic", a.level === "warn" || a.level === "error" ? "!" : "i"));
+      el.appendChild(ovEl("span", "ov-alert-txt", a.text || ""));
+      alertsEl.appendChild(el);
+    }
+    if (Array.isArray(ov.alerts) && ov.alerts.some((a) => !a.acked)) {
+      const ack = document.createElement("button");
+      ack.className = "btn small";
+      ack.textContent = "全部已读";
+      ack.onclick = async () => {
+        try { await api("/api/alerts/ack", { method: "POST", body: { ids: [], all: true } }); loadOverview(); }
+        catch (e) { toast("失败: " + e.message); }
       };
-      let host = alertBox.lastElementChild;
-      if (!host) {
-        host = ovEl("div", "ov-alert info");
-        host.appendChild(ovEl("span", "ov-alert-ic", "i"));
-        host.appendChild(ovEl("span", "ov-alert-txt", "有未读的空间告警"));
-        alertBox.appendChild(host);
-      }
-      host.appendChild(ackBtn);
+      alertsEl.appendChild(ack);
     }
   }
 
-  // KPI 磁贴
+  // 8 个 KPI 磁贴（两行 × 4）
   const kpis = $("#ov-kpis");
   if (kpis) {
     kpis.innerHTML = "";
     const items = [
-      { v: fmtSize(totalB), l: "总容量" },
-      { v: fmtSize(usedB), l: "已用" },
-      { v: fmtSize(freeB), l: "可用" },
-      { v: String(totals.files || 0), l: "文件总数" },
-      { v: idx ? String(idx.fileCount || 0) : "—", l: "索引文件" },
-      { v: String(libs.length), l: "存储库" },
+      { ic: "archive", l: "已用容量", v: fmtSize(usedB), tone: "" },
+      { ic: "check-square", l: "可用容量", v: fmtSize(freeB), tone: "tone-ok" },
+      { ic: "file", l: "文件总数", v: String(totals.files || 0), tone: "" },
+      { ic: "search", l: "索引文件", v: String(idx && idx.fileCount ? idx.fileCount : 0), tone: "" },
+      { ic: "link", l: "分享链接", v: String(shares.count || 0), tone: "" },
+      { ic: "drive", l: "存储库", v: String(libs.length), tone: "" },
+      { ic: "trash", l: "回收站条目", v: String(trash.count || 0), tone: "" },
+      { ic: "monitor", l: "活跃设备", v: String(devices.count || 0), tone: "" },
     ];
     for (const it of items) {
-      const k = ovEl("div", "ov-kpi");
-      k.appendChild(ovEl("div", "ov-kpi-v", it.v));
-      k.appendChild(ovEl("div", "ov-kpi-l", it.l));
-      kpis.appendChild(k);
+      const tile = ovEl("div", "ov-kpi");
+      const ic = ovEl("div", "ov-kpi-ic" + (it.tone ? " " + it.tone : ""));
+      ic.innerHTML = svgIcon(it.ic);
+      tile.appendChild(ic);
+      const txt = ovEl("div", "ov-kpi-txt");
+      txt.appendChild(ovEl("div", "ov-kpi-v", it.v));
+      txt.appendChild(ovEl("div", "ov-kpi-l", it.l));
+      tile.appendChild(txt);
+      kpis.appendChild(tile);
     }
   }
 
-  // 存储容量概览
+  // 存储容量概览：每库进度条 + 合计三段条 + 图例
   const cap = $("#ov-capacity-body");
   if (cap) {
     cap.innerHTML = "";
-    if (!libs.length) {
-      cap.appendChild(ovEl("div", "ov-empty", "还没有存储库"));
-    }
     for (const lib of libs) {
-      const lt = lib.totalMB || 0;
-      const lf = lib.freeMB || 0;
-      const pct = lt ? Math.max(0, Math.min(100, Math.round(((lt - lf) / lt) * 100))) : 0;
+      const lt = (Number(lib.totalMB) || 0) * 1e6;
+      const lf = (Number(lib.freeMB) || 0) * 1e6;
+      const lu = Math.max(0, lt - lf);
+      const lp = lt > 0 ? Math.max(0, Math.min(100, (lu / lt) * 100)) : 0;
       const row = ovEl("div", "ov-lib");
       const head = ovEl("div", "ov-lib-head");
-      head.appendChild(ovEl("span", "ov-lib-name", lib.name || lib.id || "存储库"));
-      head.appendChild(ovEl("span", "ov-lib-pct", pct + "%"));
+      head.appendChild(ovEl("span", "ov-lib-name", lib.name || lib.id));
+      head.appendChild(ovEl("span", "ov-lib-pct", Math.round(lp) + "%"));
       row.appendChild(head);
       if (lib.path) row.appendChild(ovEl("div", "ov-lib-path", lib.path));
       const bar = ovEl("div", "ov-bar");
       const fill = document.createElement("i");
-      fill.style.width = pct + "%";
+      fill.style.width = lp + "%";
       bar.appendChild(fill);
       row.appendChild(bar);
       const meta = ovEl("div", "ov-lib-meta");
-      meta.appendChild(ovEl("span", null, "可用 " + fmtSize(lf * 1e6)));
-      meta.appendChild(ovEl("span", null, "共 " + fmtSize(lt * 1e6)));
+      meta.appendChild(ovEl("span", null, "可用 " + fmtSize(lf)));
+      meta.appendChild(ovEl("span", null, "共 " + fmtSize(lt)));
       row.appendChild(meta);
       cap.appendChild(row);
     }
     const tot = ovEl("div", "ov-lib ov-lib-total");
-    const thead = ovEl("div", "ov-lib-head");
-    thead.appendChild(ovEl("span", "ov-lib-name", "合计"));
-    thead.appendChild(ovEl("span", "ov-lib-pct", usedPct + "%"));
+    const thead = ovEl("div", "ov-cap-total");
+    thead.appendChild(ovEl("span", "lbl", "合计"));
+    thead.appendChild(ovEl("span", "val", fmtSize(totalB) + " · " + pctText + "%"));
     tot.appendChild(thead);
-    const tbar = ovEl("div", "ov-bar");
-    const tfill = document.createElement("i");
-    tfill.style.width = usedPct + "%";
-    tbar.appendChild(tfill);
-    tot.appendChild(tbar);
-    const tmeta = ovEl("div", "ov-lib-meta");
-    tmeta.appendChild(ovEl("span", null, "可用 " + fmtSize(freeB)));
-    tmeta.appendChild(ovEl("span", null, "共 " + fmtSize(totalB)));
-    tot.appendChild(tmeta);
+    const triple = ovEl("div", "ov-triple");
+    const sn = document.createElement("i"); sn.className = "seg-non"; sn.style.width = seg(nonLibB) + "%";
+    const su = document.createElement("i"); su.className = "seg-used"; su.style.width = seg(libUsedB) + "%";
+    const sf = document.createElement("i"); sf.className = "seg-free"; sf.style.width = seg(freeB) + "%";
+    triple.appendChild(sn); triple.appendChild(su); triple.appendChild(sf);
+    tot.appendChild(triple);
+    const legend = ovEl("div", "ov-cap-legend");
+    const legendData = [
+      ["lg-non", "非存储库占用", fmtSize(nonLibB)],
+      ["lg-used", "存储库占用", fmtSize(libUsedB)],
+      ["lg-free", "可用", fmtSize(freeB)],
+    ];
+    for (const [cls, label, val] of legendData) {
+      const s = ovEl("span");
+      s.appendChild(ovEl("i", cls));
+      s.appendChild(ovEl("span", null, label + " " + val));
+      legend.appendChild(s);
+    }
+    tot.appendChild(legend);
     cap.appendChild(tot);
   }
 
-  // 媒体与内容统计 + 系统状态
+  // 媒体与内容统计
   const content = $("#ov-content-body");
   if (content) {
     content.innerHTML = "";
@@ -731,7 +834,7 @@ function renderOverview(ov) {
     const kindItems = [
       { l: "视频", v: kinds.video || 0 },
       { l: "图片", v: kinds.image || 0 },
-      { l: "音乐", v: kinds.audio || 0 },
+      { l: "音频", v: kinds.audio || 0 },
       { l: "其他", v: kinds.other || 0 },
       { l: "文件夹", v: kinds.dir || 0 },
     ];
@@ -742,18 +845,11 @@ function renderOverview(ov) {
       kindBox.appendChild(cell);
     }
     content.appendChild(kindBox);
-
-    const idxState = idx ? (idx.scanning ? "扫描中" : (idx.lastScan ? "已就绪" : "未扫描")) : "未启用";
-    const refreshTxt = idx && idx.refreshSeconds ? idx.refreshSeconds + " 秒" : "已关闭";
     const sys = ovEl("div", "ov-sys");
     const rows = [
-      ["服务版本", ov.version || state.version || "—"],
-      ["索引状态", idxState],
+      ["系统版本", ov.version || state.version || "—"],
+      ["索引状态", idx ? (idx.scanning ? "扫描中" : (idx.fileCount ? "已就绪" : "未扫描")) : "未启用"],
       ["上次索引", idx && idx.lastScan ? fmtTime(idx.lastScan) : "—"],
-      ["自动对账间隔", refreshTxt],
-      ["活跃设备", String(devices.count || 0) + " 台"],
-      ["分享链接", String(shares.count || 0) + " 个"],
-      ["回收站", String(trash.count || 0) + " 项 · " + fmtSize(trash.bytes || 0)],
     ];
     for (const r of rows) {
       const line = ovEl("div", "ov-sys-row");
@@ -764,27 +860,26 @@ function renderOverview(ov) {
     content.appendChild(sys);
   }
 
-  // 快捷入口
+  // 快捷入口 6 项
   const actGrid = $("#ov-act-grid");
   if (actGrid) {
     actGrid.innerHTML = "";
+    const canShare = !state.auth || !state.auth.multiUser || state.auth.role !== "viewer";
     const acts = [
-      { icon: "upload", label: "上传文件", run: () => {
-          if (!state.curLib) { toast("请先打开一个存储库"); return; }
-          showBrowse();
-          $("#file-input").click();
-        } },
-      { icon: "search", label: "扫描重复文件", run: () => { showStorage(); setStorageTab("dups"); } },
-      { icon: "trash", label: "查看回收站", run: () => { $("#btn-trash").click(); } },
-      { icon: "link", label: "分享链接管理", run: () => { $("#btn-shares").click(); }, needShare: true },
-      { icon: "lock", label: "隐私保险箱", run: () => { $("#btn-vault").click(); } },
+      { icon: "folder", label: "文件浏览", run: () => showHome() },
+      { icon: "film", label: "媒体库", run: () => showMedia() },
+      { icon: "drive", label: "存储空间", run: () => showStorage() },
+      { icon: "link", label: "分享链接", needShare: true, run: () => showShares() },
+      { icon: "trash", label: "回收站", run: () => showTrash() },
+      { icon: "music", label: "音乐", run: () => showMusic() },
     ];
     for (const a of acts) {
-      if (a.needShare && !isAdmin() && !(state.auth.username && canWrite())) continue;
+      if (a.needShare && !canShare) continue;
       const b = document.createElement("button");
       b.className = "ov-act";
-      b.appendChild(ovEl("span", "ov-act-ic", ""));
-      b.querySelector(".ov-act-ic").innerHTML = svgIcon(a.icon);
+      const ic = ovEl("span", "ov-act-ic");
+      ic.innerHTML = svgIcon(a.icon);
+      b.appendChild(ic);
       b.appendChild(ovEl("span", "ov-act-t", a.label));
       b.onclick = a.run;
       actGrid.appendChild(b);
@@ -792,59 +887,103 @@ function renderOverview(ov) {
   }
 
   // 近期活动
-  const actBox = $("#ov-activity-body");
-  if (actBox) {
-    actBox.innerHTML = "";
-    if (!recent.length) {
-      actBox.appendChild(ovEl("div", "ov-empty", "暂无记录"));
-    } else {
-      const list = ovEl("div", "ov-log");
+  const actBody = $("#ov-activity-body");
+  if (actBody) {
+    actBody.innerHTML = "";
+    if (!recent.length) actBody.appendChild(ovEl("div", "ov-empty", "暂无近期活动"));
+    else {
+      const log = ovEl("div", "ov-log");
       for (const r of recent) {
         const row = ovEl("div", "ov-log-row");
         row.appendChild(ovEl("span", "ov-log-time", r.time ? fmtTime(r.time) : "—"));
-        row.appendChild(ovEl("span", "ov-log-user", r.user || "未登录"));
-        row.appendChild(ovEl("span", "ov-log-what", (r.action || "访问") + (r.target ? " · " + r.target : "")));
-        list.appendChild(row);
+        row.appendChild(ovEl("span", "ov-log-user", r.user || "—"));
+        row.appendChild(ovEl("span", "ov-log-what", (r.action || "") + (r.target ? " · " + r.target : "") + (r.status ? " · " + r.status : "")));
+        log.appendChild(row);
       }
-      actBox.appendChild(list);
+      actBody.appendChild(log);
     }
   }
-
-  // 规划中的功能均已交付,M16 完成后不再展示占位卡。
 }
 
-// 总览:存储容量卡片底部的迷你趋势行(sparkline + 较上周)
+/* 存储趋势：异步补绘 sparkline 与周增量 */
 async function loadOverviewSparkline(seq) {
-  let r;
-  try { r = await api("/api/storage/trend?days=30"); } catch (e) { return; }
-  if (seq !== state.overviewSeq) return; // 总览已重新加载,丢弃旧结果
-  const cap = $("#ov-capacity-body");
-  if (!cap) return;
-  const total = (r && r.total) || {};
-  const pts = Array.isArray(total.points) ? total.points.slice(-14) : [];
-  if (!pts.length) return;
-  const old = $("#ov-spark-row");
-  if (old) old.remove();
-  const row = ovEl("div", "tr-spark-row");
-  row.id = "ov-spark-row";
-  const svg = trSvgChart(pts, "tr-spark", 120, 32, true);
-  if (svg) row.appendChild(svg);
-  let delta = Number(total.weekDeltaBytes);
-  if (!isFinite(delta)) delta = trWeekDeltaOf(pts).bytes;
-  const txt = ovEl("span", "tr-spark-txt", "较上周 " + trSignedSize(delta));
-  txt.classList.add(delta > 0 ? "up" : delta < 0 ? "down" : "flat");
-  row.appendChild(txt);
-  cap.appendChild(row);
+  try {
+    const r = await api("/api/storage/trend?days=30");
+    if (seq !== state.overviewSeq) return;
+    const body = $("#ov-trend-body");
+    const deltaEl = $("#ov-trend-delta");
+    if (!body) return;
+    body.innerHTML = "";
+    const total = (r && r.total) || {};
+    const pts = Array.isArray(total.points) ? total.points.slice(-14) : [];
+    if (!pts.length) { body.appendChild(ovEl("div", "ov-empty", "暂无趋势数据")); return; }
+    const svg = trSvgChart(pts, "tr-spark", 120, 32, true);
+    if (svg) body.appendChild(svg);
+    if (deltaEl) {
+      let delta = Number(total.weekDeltaBytes);
+      if (!isFinite(delta)) delta = trWeekDeltaOf(pts).bytes;
+      deltaEl.textContent = "较上周 " + trSignedSize(delta);
+      deltaEl.className = "ov-trend-delta " + (delta > 0 ? "up" : delta < 0 ? "down" : "flat");
+    }
+  } catch (e) { /* 静默 */ }
+}
+
+/* 磁盘健康：异步补绘，直接标注「还剩多少可用」 */
+async function loadOverviewHealth(seq) {
+  const body = $("#ov-health-body");
+  if (!body) return;
+  try {
+    const h = await api("/api/disks/health");
+    if (seq !== state.overviewSeq) return;
+    body.innerHTML = "";
+    if (!h || !h.supported || !Array.isArray(h.disks) || !h.disks.length) {
+      body.appendChild(ovEl("div", "ov-empty", h && h.reason ? h.reason : "当前系统不支持磁盘健康检测"));
+      return;
+    }
+    for (const d of h.disks) {
+      const row = ovEl("div", "ov-health-row");
+      const top = ovEl("div", "ov-health-top");
+      const left = ovEl("div");
+      left.appendChild(ovEl("span", "ov-health-name", (d.drive || "—") + ": "));
+      left.appendChild(ovEl("span", "ov-health-model", d.model || "未知型号"));
+      top.appendChild(left);
+      const totalGB = Number(d.totalGB) || 0;
+      const freeGB = Number(d.freeGB) || 0;
+      top.appendChild(ovEl("span", "ov-health-free", "还剩 " + freeGB.toFixed(freeGB >= 100 ? 0 : 1) + " GB 可用"));
+      row.appendChild(top);
+      const meta = ovEl("div", "ov-health-meta");
+      const healthy = d.healthStatus === "Healthy";
+      meta.appendChild(ovEl("span", "ov-health-state" + (healthy ? "" : " warn"), healthy ? "正常" : (d.healthStatus || "未知")));
+      meta.appendChild(ovEl("span", null, "已用 " + Math.max(0, totalGB - freeGB).toFixed(totalGB >= 100 ? 0 : 1) + " GB / 共 " + totalGB.toFixed(totalGB >= 100 ? 0 : 1) + " GB"));
+      row.appendChild(meta);
+      const bar = ovEl("div", "ov-health-bar" + (healthy ? "" : " warn"));
+      const fill = document.createElement("i");
+      fill.style.width = (totalGB > 0 ? Math.max(0, Math.min(100, (freeGB / totalGB) * 100)) : 0) + "%";
+      bar.appendChild(fill);
+      row.appendChild(bar);
+      body.appendChild(row);
+    }
+    if (h.at) body.appendChild(ovEl("div", "ov-health-meta", "检测于 " + fmtTime(h.at)));
+  } catch (e) {
+    body.innerHTML = "";
+    body.appendChild(ovEl("div", "ov-empty", "磁盘健康信息暂不可用"));
+  }
 }
 
 $("#btn-overview").onclick = () => showOverview();
 $("#btn-overview-refresh").onclick = () => loadOverview();
+const ovActivityAll = $("#ov-activity-all");
+if (ovActivityAll) ovActivityAll.onclick = (e) => {
+  e.preventDefault();
+  if (state.auth && state.auth.multiUser && state.auth.role !== "admin") { toast("仅管理员可查看操作日志"); return; }
+  showAudit();
+};
 const sideLibsHead = document.querySelector('.side-head-btn[data-nav="libs"]');
 if (sideLibsHead) {
-  const goLibs = () => showHome();
-  sideLibsHead.addEventListener("click", goLibs);
+  const goHome = () => showHome();
+  sideLibsHead.addEventListener("click", goHome);
   sideLibsHead.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goLibs(); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goHome(); }
   });
 }
 function openLib(id) {
@@ -856,7 +995,6 @@ function openLib(id) {
   showBrowse(); loadDir(); updatePasteBar();
 }
 function openPath(vp) { state.curPath = vp; showBrowse(); loadDir(); updatePasteBar(); }
-
 /* ============================================================ 添加/编辑存储库 */
 function openLibDialog(lib) {
   state.editLibId = lib ? lib.id : null;
@@ -3105,6 +3243,350 @@ function musicIsRepeatOne() { return musicState.mode === "one"; }
 
 const musicState = { list: [], index: -1, playing: false, miniClosed: false, mode: savedMusicMode(), filter: "", saveAt: 0, pendingPos: 0, favOnly: false, sleepMin: 0, sleepEnd: 0, sleepTimer: null };
 
+/* ---- 自定义歌单(服务端 /api/music/playlists,按账号隔离) ----
+   曲目以 path 为 key:歌单只是路径引用列表,不复制文件。
+   mplaylist.current = null 表示「全部/收藏」维度;指向歌单 id 时列表只显示该歌单曲目。 */
+const mplaylist = { items: [], current: null, loaded: false, inflight: null };
+
+async function loadPlaylists(force) {
+  if (mplaylist.loaded && !force) return mplaylist.items;
+  // inflight 去重:多次快速进入音乐页只发一次 GET
+  if (mplaylist.inflight) return mplaylist.inflight;
+  mplaylist.inflight = (async () => {
+    try {
+      const r = await api("/api/music/playlists");
+      mplaylist.items = (r && Array.isArray(r.playlists)) ? r.playlists : [];
+      mplaylist.loaded = true;
+    } catch (e) {
+      // 歌单接口失败不影响听歌:静默置空,仅在强制刷新时提示
+      mplaylist.items = [];
+      if (force) toast("歌单加载失败: " + (e && e.message ? e.message : e));
+    } finally {
+      mplaylist.inflight = null;
+    }
+    return mplaylist.items;
+  })();
+  return mplaylist.inflight;
+}
+
+function playlistById(id) { return mplaylist.items.find((p) => p && p.id === id) || null; }
+
+function playlistTracks(pl) { return (pl && Array.isArray(pl.items)) ? pl.items : []; }
+
+// 新建歌单
+async function createPlaylist(name, items) {
+  const body = { name: name };
+  if (items) body.items = items;
+  const pl = await api("/api/music/playlists", { method: "POST", body });
+  await loadPlaylists(true);
+  return pl;
+}
+async function updatePlaylist(id, patch) {
+  const body = Object.assign({ id: id }, patch || {});
+  const pl = await api("/api/music/playlists", { method: "PUT", body });
+  await loadPlaylists(true);
+  return pl;
+}
+async function deletePlaylist(id) {
+  await api("/api/music/playlists?id=" + enc(id), { method: "DELETE" });
+  await loadPlaylists(true);
+}
+
+// 把一首歌加入歌单(path 为 key,重复加入无副作用)
+async function addToPlaylist(id, track) {
+  const pl = playlistById(id);
+  if (!pl) { toast("歌单不存在"); return; }
+  const items = playlistTracks(pl).slice();
+  if (items.some((t) => t.path === track.path)) { toast("已在歌单「" + pl.name + "」中"); return; }
+  items.push({ path: track.path, name: track.name, size: track.size || 0, modTime: track.modTime || 0 });
+  try {
+    await updatePlaylist(id, { items: items });
+    toast("已加入「" + pl.name + "」(" + items.length + " 首)");
+  } catch (e) { toast("加入歌单失败: " + (e && e.message ? e.message : e)); }
+}
+
+// 从当前选中的歌单里移出一首
+async function removeFromPlaylist(id, path) {
+  const pl = playlistById(id);
+  if (!pl) return;
+  const items = playlistTracks(pl).filter((t) => t && t.path !== path);
+  if (items.length === playlistTracks(pl).length) return;
+  try {
+    await updatePlaylist(id, { items: items });
+    toast("已从「" + pl.name + "」移出");
+  } catch (e) { toast("移出失败: " + (e && e.message ? e.message : e)); }
+}
+
+// 歌单里的曲目若不在 musicState.list(本地媒体库)里,合并追加到末尾,
+// 这样 playMusic(i)/musicStep() 继续按下标工作,不需要大改。
+function mergePlaylistTracksIntoList() {
+  const pl = playlistById(mplaylist.current);
+  if (!pl) return;
+  const known = new Set(musicState.list.map((t) => t.path));
+  let changed = false;
+  for (const t of playlistTracks(pl)) {
+    if (!t || !t.path || known.has(t.path)) continue;
+    musicState.list.push({ path: t.path, name: t.name || t.path.split("/").pop() || t.path, size: t.size || 0, modTime: t.modTime || 0 });
+    changed = true;
+  }
+  if (changed) renderMusicList();
+}
+
+// 「加入歌单」弹出小菜单:列出用户歌单 + 新建入口,单选加入
+let mplaylistMenuEl = null;
+function closePlaylistMenu() {
+  if (mplaylistMenuEl && mplaylistMenuEl.parentNode) mplaylistMenuEl.parentNode.removeChild(mplaylistMenuEl);
+  mplaylistMenuEl = null;
+  document.removeEventListener("pointerdown", mplaylistMenuOutside, true);
+}
+function mplaylistMenuOutside(ev) {
+  if (mplaylistMenuEl && !mplaylistMenuEl.contains(ev.target)) closePlaylistMenu();
+}
+async function openPlaylistMenu(anchor, track) {
+  if (mplaylistMenuEl) { closePlaylistMenu(); return; }
+  await loadPlaylists(false);
+  const menu = document.createElement("div");
+  menu.className = "mplaylist-menu";
+  const head = document.createElement("div");
+  head.className = "mplaylist-menu-head";
+  head.textContent = "加入歌单";
+  menu.appendChild(head);
+  const pls = mplaylist.items;
+  if (!pls.length) {
+    const tip = document.createElement("div");
+    tip.className = "mplaylist-menu-tip";
+    tip.textContent = "还没有歌单,先新建一个吧";
+    menu.appendChild(tip);
+  }
+  for (const pl of pls) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mplaylist-menu-item";
+    const nm = document.createElement("span"); nm.className = "mplaylist-menu-name"; nm.textContent = pl.name;
+    const ct = document.createElement("span"); ct.className = "mplaylist-menu-count"; ct.textContent = playlistTracks(pl).length + " 首";
+    b.appendChild(nm); b.appendChild(ct);
+    b.onclick = async (ev) => {
+      ev.stopPropagation();
+      closePlaylistMenu();
+      await addToPlaylist(pl.id, track);
+      renderMusicList();
+    };
+    menu.appendChild(b);
+  }
+  const mk = document.createElement("button");
+  mk.type = "button";
+  mk.className = "mplaylist-menu-item mplaylist-menu-new";
+  mk.textContent = "+ 新建歌单并加入";
+  mk.onclick = async (ev) => {
+    ev.stopPropagation();
+    closePlaylistMenu();
+    const name = await askInput("新建歌单", "", "歌单名称");
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (!trimmed) { toast("歌单名称不能为空"); return; }
+    try {
+      const pl = await createPlaylist(trimmed, [{ path: track.path, name: track.name, size: track.size || 0, modTime: track.modTime || 0 }]);
+      toast("已创建「" + trimmed + "」并加入");
+      renderPlaylistBar();
+      if (pl && pl.id) { /* 保持当前筛选视图不变 */ }
+    } catch (e) { toast("新建歌单失败: " + (e && e.message ? e.message : e)); }
+    renderMusicList();
+  };
+  menu.appendChild(mk);
+  document.body.appendChild(menu);
+  mplaylistMenuEl = menu;
+  const r = anchor.getBoundingClientRect();
+  const w = menu.offsetWidth || 180;
+  const h = menu.offsetHeight || 0;
+  menu.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+  menu.style.top = Math.max(8, r.top - h - 8) + "px";
+  setTimeout(() => document.addEventListener("pointerdown", mplaylistMenuOutside, true), 0);
+}
+
+// 歌单栏 DOM:插在 .music-list-wrap 里 #music-chips 之前,只构建一次
+let mplaylistBarBuilt = false;
+function ensurePlaylistBar() {
+  if (mplaylistBarBuilt) return;
+  const chips = $("#music-chips");
+  if (!chips || !chips.parentNode) return;
+  const bar = document.createElement("div");
+  bar.className = "mplaylist-bar";
+  bar.id = "mplaylist-bar";
+
+  const headRow = document.createElement("div");
+  headRow.className = "mplaylist-head";
+  const label = document.createElement("span");
+  label.className = "mplaylist-label";
+  label.textContent = "歌单";
+  headRow.appendChild(label);
+  const btnNew = document.createElement("button");
+  btnNew.type = "button";
+  btnNew.className = "btn small mplaylist-new";
+  btnNew.id = "mplaylist-new";
+  btnNew.innerHTML = svgIcon("plus") + "<span>新建歌单</span>";
+  btnNew.onclick = async () => {
+    const name = await askInput("新建歌单", "", "歌单名称");
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (!trimmed) { toast("歌单名称不能为空"); return; }
+    try {
+      await createPlaylist(trimmed);
+      toast("已创建歌单「" + trimmed + "」");
+      renderPlaylistBar();
+    } catch (e) { toast("新建歌单失败: " + (e && e.message ? e.message : e)); }
+  };
+  headRow.appendChild(btnNew);
+  bar.appendChild(headRow);
+
+  // 歌单 chip 列表:「全部歌曲」「收藏」来自原有 #music-chips,这里只放用户歌单
+  const row = document.createElement("div");
+  row.className = "mplaylist-chips";
+  row.id = "mplaylist-chips";
+  bar.appendChild(row);
+
+  // 选中歌单时出现:保存当前筛选结果 / 重命名 / 删除
+  const tools = document.createElement("div");
+  tools.className = "mplaylist-tools";
+  tools.id = "mplaylist-tools";
+  tools.hidden = true;
+
+  const btnSave = document.createElement("button");
+  btnSave.type = "button";
+  btnSave.className = "btn small";
+  btnSave.id = "mplaylist-save";
+  btnSave.innerHTML = svgIcon("check") + "<span>保存当前筛选到歌单</span>";
+  btnSave.title = "把当前列表(筛选后)的曲目覆盖写入该歌单";
+  btnSave.onclick = async () => {
+    const pl = playlistById(mplaylist.current);
+    if (!pl) return;
+    const tracks = musicCurrentViewTracks();
+    if (!tracks.length) { toast("当前筛选结果为空,无法保存"); return; }
+    try {
+      await updatePlaylist(pl.id, { items: tracks.map((t) => ({ path: t.path, name: t.name, size: t.size || 0, modTime: t.modTime || 0 })) });
+      toast("已保存 " + tracks.length + " 首到「" + pl.name + "」");
+      renderPlaylistBar();
+    } catch (e) { toast("保存歌单失败: " + (e && e.message ? e.message : e)); }
+  };
+  tools.appendChild(btnSave);
+
+  const btnRename = document.createElement("button");
+  btnRename.type = "button";
+  btnRename.className = "btn small";
+  btnRename.id = "mplaylist-rename";
+  btnRename.innerHTML = svgIcon("edit") + "<span>重命名</span>";
+  btnRename.onclick = async () => {
+    const pl = playlistById(mplaylist.current);
+    if (!pl) return;
+    const name = await askInput("重命名歌单", pl.name, "歌单名称");
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (!trimmed) { toast("歌单名称不能为空"); return; }
+    try {
+      await updatePlaylist(pl.id, { name: trimmed });
+      toast("已重命名为「" + trimmed + "」");
+      renderPlaylistBar();
+    } catch (e) { toast("重命名失败: " + (e && e.message ? e.message : e)); }
+  };
+  tools.appendChild(btnRename);
+
+  const btnDel = document.createElement("button");
+  btnDel.type = "button";
+  btnDel.className = "btn small";
+  btnDel.id = "mplaylist-delete";
+  btnDel.innerHTML = svgIcon("trash") + "<span>删除歌单</span>";
+  btnDel.onclick = async () => {
+    const pl = playlistById(mplaylist.current);
+    if (!pl) return;
+    const ok = await askConfirm("删除歌单", `确定删除歌单「${pl.name}」?(不删除歌曲文件)`);
+    if (!ok) return;
+    try {
+      await deletePlaylist(pl.id);
+      if (mplaylist.current === pl.id) { mplaylist.current = null; musicState.favOnly = false; syncMusicChips(); }
+      toast("已删除歌单");
+      renderPlaylistBar();
+      renderMusicList();
+    } catch (e) { toast("删除歌单失败: " + (e && e.message ? e.message : e)); }
+  };
+  tools.appendChild(btnDel);
+  bar.appendChild(tools);
+
+  chips.parentNode.insertBefore(bar, chips);
+  mplaylistBarBuilt = true;
+}
+
+// 「保存歌单」要写入的曲目 = 用户在当前视图里看到的歌。
+// 歌单视图下保存 = 覆盖为该歌单(经文本筛选后)的曲目;非歌单视图 = 全部/收藏 + 文本筛选的结果。
+function musicCurrentViewTracks() {
+  const q = (musicState.filter || "").trim().toLowerCase();
+  const favs = musicFavSet();
+  let items = musicState.list;
+  if (q) items = items.filter((it) => it.name.toLowerCase().includes(q));
+  if (musicState.favOnly) items = items.filter((it) => favs.has(it.path));
+  const curPl = playlistById(mplaylist.current);
+  if (curPl) {
+    // 歌单视图:歌单里的曲目顺序就是权威顺序(path 为 key)
+    const wanted = playlistTracks(curPl).map((t) => t.path);
+    const byPath = new Map(items.map((it) => [it.path, it]));
+    items = wanted.map((p) => byPath.get(p)).filter(Boolean);
+  }
+  return items;
+}
+
+// 同步「全部/收藏」两个原生 chip 的选中态(歌单选中时两个都不亮)
+function syncMusicChips() {
+  document.querySelectorAll("#music-chips .music-chip").forEach((c) => {
+    const isAll = c.dataset.fav === "0";
+    const on = !mplaylist.current && ((musicState.favOnly && !isAll) || (!musicState.favOnly && isAll));
+    c.classList.toggle("on", on);
+  });
+}
+
+function renderPlaylistBar() {
+  const row = $("#mplaylist-chips");
+  const tools = $("#mplaylist-tools");
+  if (!row) return;
+  row.innerHTML = "";
+  const pls = mplaylist.items;
+  if (!pls.length) {
+    const tip = document.createElement("span");
+    tip.className = "mplaylist-tip";
+    tip.textContent = "还没有歌单,点「新建歌单」创建,再把喜欢的歌加进来";
+    row.appendChild(tip);
+  }
+  for (const pl of pls) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "mplaylist-chip" + (mplaylist.current === pl.id ? " on" : "");
+    const nm = document.createElement("span"); nm.className = "mplaylist-chip-name"; nm.textContent = pl.name;
+    const ct = document.createElement("span"); ct.className = "mplaylist-chip-count"; ct.textContent = playlistTracks(pl).length;
+    chip.appendChild(nm); chip.appendChild(ct);
+    chip.title = "查看歌单「" + pl.name + "」(" + playlistTracks(pl).length + " 首)";
+    chip.onclick = () => {
+      mplaylist.current = (mplaylist.current === pl.id) ? null : pl.id;
+      // 进入歌单视图时关闭收藏筛选,保持筛选维度唯一,避免两个条件叠加让人困惑
+      if (mplaylist.current) musicState.favOnly = false;
+      syncMusicChips();
+      mergePlaylistTracksIntoList();
+      renderMusicList();
+    };
+    row.appendChild(chip);
+  }
+  if (tools) {
+    const hasCur = !!playlistById(mplaylist.current);
+    tools.hidden = !hasCur;
+    if (hasCur) {
+      const pl = playlistById(mplaylist.current);
+      tools.dataset.name = pl.name;
+    }
+  }
+}
+
+// 进入音乐页时调用:构建 DOM + 拉取歌单(失败不阻塞)
+function initPlaylistsUI() {
+  ensurePlaylistBar();
+  loadPlaylists(false).then(() => { renderPlaylistBar(); if (mplaylist.current) mergePlaylistTracksIntoList(); renderMusicList(); });
+}
+
 function fmtClock(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
@@ -3280,30 +3762,69 @@ async function loadMusic() {
 function renderMusicList() {
   const ul = $("#music-list");
   if (!ul) return;
+  ensurePlaylistBar();
   const q = (musicState.filter || "").trim().toLowerCase();
   const favs = musicFavSet();
+  const curPl = playlistById(mplaylist.current);
   let items = q ? musicState.list.filter((it) => it.name.toLowerCase().includes(q)) : musicState.list;
   if (musicState.favOnly) items = items.filter((it) => favs.has(it.path));
+  if (curPl) {
+    // 歌单视图:按歌单里的 path 顺序取曲目(path 为 key,不依赖数组顺序)
+    const wanted = playlistTracks(curPl).map((t) => t.path);
+    const byPath = new Map(items.map((it) => [it.path, it]));
+    items = wanted.map((p) => byPath.get(p)).filter(Boolean);
+  }
   const favCount = musicState.list.filter((it) => favs.has(it.path)).length;
   const fc = $("#music-fav-count"); if (fc) fc.textContent = favCount ? "(" + favCount + ")" : "";
-  $("#music-count").textContent = musicState.list.length
-    ? (q || musicState.favOnly ? items.length + " / " + musicState.list.length + " 首" : musicState.list.length + " 首") : "";
+  const cnt = $("#music-count");
+  if (cnt) {
+    let txt = "";
+    if (musicState.list.length) {
+      const scope = curPl ? "「" + curPl.name + "」" : (musicState.favOnly ? "收藏" : "");
+      txt = (q || musicState.favOnly || curPl) ? items.length + " / " + musicState.list.length + " 首" : musicState.list.length + " 首";
+      if (scope) txt = scope + " · " + txt;
+    }
+    cnt.textContent = txt;
+  }
   ul.innerHTML = "";
   if (!items.length) {
     ul.innerHTML = '<li class="music-empty">' +
-      (musicState.favOnly ? "还没有收藏的歌曲（点列表右侧 ♥ 即可收藏）" : musicState.list.length ? "没有匹配的歌名" : "暂无音乐文件(索引建好后才有)") + "</li>";
+      (curPl ? "该歌单还没有歌曲(从「全部歌曲」里点 ➕ 加入)"
+        : musicState.favOnly ? "还没有收藏的歌曲（点列表右侧 ♥ 即可收藏）" : musicState.list.length ? "没有匹配的歌名" : "暂无音乐文件(索引建好后才有)") + "</li>";
     return;
   }
   items.forEach((it) => {
     const i = musicState.list.indexOf(it);
     const li = document.createElement("li");
     if (i === musicState.index) li.className = "playing";
-    li.innerHTML = '<span class="ml-idx"></span><span class="ml-main"><span class="ml-name"></span><span class="ml-sub"></span></span><span class="ml-ext"></span><span class="ml-fav" title="收藏 / 取消收藏">♥</span>';
+    li.innerHTML = '<span class="ml-idx"></span><span class="ml-main"><span class="ml-name"></span><span class="ml-sub"></span></span><span class="ml-ext"></span><span class="ml-ops"></span><span class="ml-fav" title="收藏 / 取消收藏">♥</span>';
     li.querySelector(".ml-idx").textContent = (i === musicState.index && musicState.playing) ? "♪" : String(i + 1);
     li.querySelector(".ml-name").textContent = it.name.replace(/\.[^.]+$/, "");
     li.querySelector(".ml-sub").textContent = fmtSize(it.size) + (it.modTime ? " · " + fmtTime(it.modTime) : "");
     const ext = (it.name.match(/\.([^.]+)$/) || [, ""])[1].toUpperCase();
     li.querySelector(".ml-ext").textContent = ext;
+    // 「加入歌单」入口:每首歌都有一个,弹出歌单单选菜单
+    const ops = li.querySelector(".ml-ops");
+    const addBtn = document.createElement("span");
+    addBtn.className = "ml-add";
+    addBtn.title = "加入歌单";
+    addBtn.textContent = "➕";
+    addBtn.onclick = (ev) => { ev.stopPropagation(); openPlaylistMenu(addBtn, it); };
+    ops.appendChild(addBtn);
+    if (curPl) {
+      // 歌单视图才显示「移出歌单」,避免「全部歌曲」里误删
+      const rmBtn = document.createElement("span");
+      rmBtn.className = "ml-remove";
+      rmBtn.title = "移出歌单「" + curPl.name + "」";
+      rmBtn.textContent = "➖";
+      rmBtn.onclick = async (ev) => {
+        ev.stopPropagation();
+        await removeFromPlaylist(curPl.id, it.path);
+        renderPlaylistBar();
+        renderMusicList();
+      };
+      ops.appendChild(rmBtn);
+    }
     const favEl = li.querySelector(".ml-fav");
     favEl.classList.toggle("on", favs.has(it.path));
     favEl.onclick = (ev) => { ev.stopPropagation(); toggleMusicFav(it.path); };
@@ -3399,7 +3920,7 @@ function refreshMusicPos() {
   } catch (e) {}
 }
 
-$("#btn-music").onclick = () => { showMusic(); applyMusicVolume(); loadMusic(); };
+$("#btn-music").onclick = () => { showMusic(); applyMusicVolume(); initPlaylistsUI(); loadMusic(); };
 $("#music-play").onclick = toggleMusic;
 $("#music-prev").onclick = () => musicStep(-1);
 $("#music-next").onclick = () => musicStep(1);
@@ -3408,7 +3929,7 @@ $("#mp-prev").onclick = () => musicStep(-1);
 $("#mp-play").onclick = () => toggleMusic();
 $("#mp-next").onclick = () => musicStep(1);
 $("#mp-close").onclick = () => { const a = musicAudio(); if (a) a.pause(); setMusicPlaying(false); musicState.miniClosed = true; updateMiniPlayer(); };
-$("#mp-disc").onclick = () => { showMusic(); loadMusic(); };
+$("#mp-disc").onclick = () => { showMusic(); initPlaylistsUI(); loadMusic(); };
 
 /* 媒体库里的音乐:点击即在音乐播放器中后台播放 */
 async function playMediaAudio(it) {
@@ -3484,7 +4005,10 @@ window.addEventListener("beforeunload", () => stopRotation());
   document.querySelectorAll("#music-chips .music-chip").forEach((chip) => {
     chip.onclick = () => {
       musicState.favOnly = chip.dataset.fav === "1";
-      document.querySelectorAll("#music-chips .music-chip").forEach((c) => c.classList.toggle("on", c === chip));
+      // 点「全部歌曲 / 收藏」即退出歌单视图:筛选维度只能有一个,避免条件叠加
+      mplaylist.current = null;
+      syncMusicChips();
+      renderPlaylistBar();
       renderMusicList();
     };
   });
@@ -3744,16 +4268,56 @@ $("#in-global-search").oninput = (e) => {
   searchTimer = setTimeout(() => doGlobalSearch(q), 250);
 };
 
-// 搜索范围分段: 文件名 / 内容 / 全部
-$$("#search-scope button").forEach((b) => {
-  b.onclick = () => {
-    const s = b.dataset.scope;
-    state.searchScope = (s === "file" || s === "content") ? s : "all";
-    syncSearchScope();
-    const q = $("#in-global-search").value.trim();
-    if (q) doGlobalSearch(q); else clearSearchView();
-  };
-});
+// 搜索范围分段: 文件名 / 文件夹 / 内容 / 全部
+// 「文件夹」按钮由 JS 动态插入(index.html 由主 agent 并行维护,不能改),插完再统一用
+// 事件代理处理点击:这样即便初始化跑多次,也不会重复插入按钮或重复绑定事件。
+const SEARCH_SCOPE_SEG = $("#search-scope");
+const SEARCH_SCOPE_ORDER = ["file", "dir", "content", "all"];
+const SEARCH_SCOPE_LABEL = { file: "文件名", dir: "文件夹", content: "内容", all: "全部" };
+function ensureSearchScopeButtons() {
+  const seg = SEARCH_SCOPE_SEG;
+  if (!seg) return;
+  // 用 seg 自身的 querySelectorAll 而不是全局 $$("#search-scope button"):
+  // 作用域限定在这个容器里,不依赖选择器引擎对后代组合的解析,也不会误取到别处的按钮。
+  const byScope = Object.create(null);
+  Array.prototype.forEach.call(seg.querySelectorAll("button"), (b) => {
+    if (b.dataset && b.dataset.scope) byScope[b.dataset.scope] = b;
+  });
+  SEARCH_SCOPE_ORDER.forEach((scope, idx) => {
+    if (byScope[scope]) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.scope = scope;
+    b.setAttribute("role", "tab");
+    b.textContent = SEARCH_SCOPE_LABEL[scope];
+    // 按 file → dir → content → all 的固定顺序插入:找后面第一个已存在的档位作为锚点。
+    // 这里遍历容器内的按钮而不是用 button[data-scope=...] 选择器,避免依赖属性选择器。
+    let ref = null;
+    const existing = Array.prototype.slice.call(seg.querySelectorAll("button"));
+    for (let i = idx + 1; i < SEARCH_SCOPE_ORDER.length && !ref; i++) {
+      const want = SEARCH_SCOPE_ORDER[i];
+      for (const cand of existing) {
+        if (cand.dataset && cand.dataset.scope === want) { ref = cand; break; }
+      }
+    }
+    if (ref) seg.insertBefore(b, ref); else seg.appendChild(b);
+    byScope[scope] = b;
+  });
+}
+if (SEARCH_SCOPE_SEG) {
+  ensureSearchScopeButtons();
+  SEARCH_SCOPE_SEG.addEventListener("click", (ev) => {
+    const b = (ev.target && ev.target.closest) ? ev.target.closest("button") : null;
+    if (!b || !SEARCH_SCOPE_SEG.contains(b) || !b.dataset.scope) return;
+    setSearchScope(b.dataset.scope);
+  });
+}
+function setSearchScope(s) {
+  state.searchScope = (s === "file" || s === "dir" || s === "content") ? s : "all";
+  syncSearchScope();
+  const q = $("#in-global-search").value.trim();
+  if (q) doGlobalSearch(q); else clearSearchView();
+}
 function syncSearchScope() {
   const scope = state.searchScope || "all";
   $$("#search-scope button").forEach((b) => {
@@ -3810,13 +4374,22 @@ async function doGlobalSearch(q) {
       state.searchResults = Array.isArray(items) ? items : [];
       renderSearchResults();
       $("#search-sub").textContent = `找到 ${state.searchResults.length} 个文件`;
+    } else if (scope === "dir") {
+      // 只搜文件夹:type=dir 时后端只返回目录条目
+      const items = await api("/api/search?q=" + enc(q) + "&type=dir&limit=200");
+      if (seq !== state.searchSeq) return;
+      state.searchResults = Array.isArray(items) ? items : [];
+      renderSearchDirResults();
+      $("#search-sub").textContent = `找到 ${state.searchResults.length} 个文件夹`;
     } else if (scope === "content") {
       const r = await api("/api/search/content?q=" + enc(q) + "&limit=50");
       if (seq !== state.searchSeq) return;
       renderContentResults(q, r);
     } else {
+      // 全部:一次 type=all 请求拿回文件 + 文件夹(前端按 isDir 分组),
+      // 内容命中来自内容索引,是另一份数据源,仍然并进来以免「全部」丢掉内容搜索。
       const both = await Promise.all([
-        api("/api/search?q=" + enc(q) + "&limit=200").catch(() => []),
+        api("/api/search?q=" + enc(q) + "&type=all&limit=200").catch(() => []),
         api("/api/search/content?q=" + enc(q) + "&limit=50").catch(() => ({ hits: [], total: 0 })),
       ]);
       if (seq !== state.searchSeq) return;
@@ -3854,6 +4427,48 @@ function renderSearchResults() {
   const list = $("#search-list"); list.className = "file-list"; list.innerHTML = "";
   if (!state.searchResults.length) { list.innerHTML = '<div class="pempty">没有找到匹配文件</div>'; return; }
   for (const it of state.searchResults) list.appendChild(fileResultRow(it));
+}
+
+// 文件夹搜索结果行:文件夹图标,整行点击即进入该目录(复用 openPath)
+function dirResultRow(it) {
+  const row = document.createElement("div");
+  row.className = "frow sr-row cs-folder-row";
+  const icon = document.createElement("div");
+  icon.className = "fi t-dir";
+  icon.innerHTML = svgIcon("folder");
+  const meta = document.createElement("div"); meta.className = "fmain";
+  const nm = document.createElement("div"); nm.className = "fname"; nm.textContent = it.name;
+  const sp = document.createElement("div"); sp.className = "spath"; sp.textContent = it.path;
+  meta.appendChild(nm); meta.appendChild(sp);
+  const acts = document.createElement("div"); acts.className = "facts";
+  const open = document.createElement("button");
+  open.className = "btn icon-btn"; open.title = "打开该文件夹";
+  open.innerHTML = svgIcon("folder");
+  open.onclick = (ev) => { ev.stopPropagation(); openBookmarkDir(it); };
+  acts.appendChild(open);
+  row.appendChild(icon); row.appendChild(meta); row.appendChild(acts);
+  row.title = "打开文件夹 " + (it.name || "");
+  row.onclick = () => openBookmarkDir(it);
+  return row;
+}
+
+// 进入搜索结果里的文件夹:文件夹条目 path 就是目录自身的虚拟路径
+function openBookmarkDir(it) {
+  const vp = it && it.path ? String(it.path) : "";
+  if (!vp) { toast("无法定位该文件夹"); return; }
+  if (vp.charAt(0) !== "/") {
+    if (it.libId) { openPath("/" + it.libId + "/" + vp.replace(/^\/+/, "")); return; }
+    openPath("/" + vp);
+    return;
+  }
+  openPath(vp);
+}
+
+// 只显示文件夹(搜索范围「文件夹」档)
+function renderSearchDirResults() {
+  const list = $("#search-list"); list.className = "file-list"; list.innerHTML = "";
+  if (!state.searchResults.length) { list.innerHTML = '<div class="pempty">没有找到匹配文件夹</div>'; return; }
+  for (const it of state.searchResults) list.appendChild(dirResultRow(it));
 }
 
 // ---- 内容搜索结果(批次 3) ----
@@ -3949,16 +4564,26 @@ function renderContentResults(q, r) {
   for (const h of hits) list.appendChild(contentHitEl(h, q));
   if (r && r.truncated) list.appendChild(csEmpty("结果较多，仅显示前 " + hits.length + " 个文件"));
 }
+// 「全部」档:type=all 一次返回文件 + 文件夹,这里按 isDir 分成两组,
+// 文件夹组在前(用户搜目录时通常更关心),每组带标题与计数。
 function renderSearchAll(q, fileItems, contentR) {
   const list = $("#search-list"); list.className = "file-list"; list.innerHTML = "";
-  const files = Array.isArray(fileItems) ? fileItems : [];
+  const items = Array.isArray(fileItems) ? fileItems : [];
   const hits = (contentR && Array.isArray(contentR.hits)) ? contentR.hits : [];
   const cTotal = (contentR && typeof contentR.total === "number") ? contentR.total : hits.length;
+  const dirs = items.filter((it) => it && (it.isDir === true || it.kind === "dir"));
+  const files = items.filter((it) => it && !(it.isDir === true || it.kind === "dir"));
+
+  const dg = document.createElement("div"); dg.className = "cs-group";
+  dg.appendChild(csGroupHead("文件夹", dirs.length));
+  if (dirs.length) { for (const it of dirs) dg.appendChild(dirResultRow(it)); }
+  else dg.appendChild(csEmpty("没有匹配的文件夹"));
+  list.appendChild(dg);
 
   const fg = document.createElement("div"); fg.className = "cs-group";
-  fg.appendChild(csGroupHead("文件名匹配", files.length));
+  fg.appendChild(csGroupHead("文件", files.length));
   if (files.length) { for (const it of files) fg.appendChild(fileResultRow(it)); }
-  else fg.appendChild(csEmpty("没有匹配的文件名"));
+  else fg.appendChild(csEmpty("没有匹配的文件"));
   list.appendChild(fg);
 
   const cg = document.createElement("div"); cg.className = "cs-group";
@@ -3967,7 +4592,7 @@ function renderSearchAll(q, fileItems, contentR) {
   else cg.appendChild(csEmpty(CONTENT_EMPTY_HINT));
   list.appendChild(cg);
 
-  $("#search-sub").textContent = `文件名 ${files.length} 个 · 内容 ${cTotal} 个文件${(contentR && contentR.truncated) ? "（已截断）" : ""}`;
+  $("#search-sub").textContent = `文件夹 ${dirs.length} 个 · 文件 ${files.length} 个 · 内容 ${cTotal} 个文件${(contentR && contentR.truncated) ? "（已截断）" : ""}`;
 }
 
 /* ============================================================ 设备管理 */
@@ -4163,7 +4788,6 @@ function loadStorageTab() {
 async function loadStorageSummary() {
   const el = $("#storage-overview");
   const sub = $("#storage-sub");
-  el.innerHTML = "";
   try {
     const s = await api("/api/storage/summary");
     renderStorageSummary(s);
@@ -4176,26 +4800,16 @@ async function loadStorageSummary() {
 function renderStorageSummary(s) {
   const el = $("#storage-overview");
   const sub = $("#storage-sub");
-  el.innerHTML = "";
   const libs = (s && s.libs) || [];
   state.storageLibs = libs;
-  sub.textContent = `共 ${s.totalFiles || 0} 个文件 · 占用 ${fmtSize(s.totalBytes || 0)}`;
-  if (!libs.length) { el.innerHTML = '<div class="st-empty">暂无索引数据（需先建立文件索引）</div>'; renderDiskHealth(); return; }
-  for (const lib of libs) {
-    const card = document.createElement("div"); card.className = "st-card";
-    card.innerHTML = `
-      <div class="st-top">
-        <div class="lc-disc">${svgIcon("drive")}</div>
-        <div class="st-titles"><div class="st-name"></div><div class="st-path"></div></div>
-      </div>
-      <div class="st-meta"><span class="st-files"></span><span class="st-size"></span></div>`;
-    card.querySelector(".st-name").textContent = lib.name || lib.id;
-    card.querySelector(".st-path").textContent = lib.path || "";
-    card.querySelector(".st-files").textContent = `${lib.files || 0} 个文件`;
-    card.querySelector(".st-size").textContent = fmtSize(lib.bytes || 0);
-    el.appendChild(card);
-  }
-  renderDiskHealth();
+  const libCount = (state.libs || []).length;
+  const totalMB = (state.disks || []).reduce((sum, d) => sum + (d.totalMB || 0), 0);
+  const freeMB = (state.disks || []).reduce((sum, d) => sum + (d.freeMB || 0), 0);
+  sub.textContent = libCount
+    ? `${libCount} 个存储库 · 共 ${fmtSize(totalMB * 1e6)} 容量剩余 ${fmtSize(freeMB * 1e6)} 可用`
+    : `共 ${s.totalFiles || 0} 个文件 · 占用 ${fmtSize(s.totalBytes || 0)}`;
+  // 存储库操作卡片（浏览/设置/移除 + 橙色容量条）与总览容量条同语义：宽度=已用占比
+  renderLibCards(el, { emptyHint: "添加 H:\\、I:\\ 等目录,手机和浏览器就能开始上传、播放。" });
 }
 
 async function loadStorageLarge() {
@@ -5575,13 +6189,187 @@ $("#btn-add-user").onclick = async () => {
 $("#btn-users-close").onclick = () => $("#dlg-users").close();
 
 /* ---------- 操作日志 ---------- */
+/* 分页状态只放在这里:切页只重渲染列表,不整页刷新;筛选(输入框/动作)变化时回第 1 页。 */
+const auditPaged = { offset: 0, limit: 50, total: 0, q: "", action: "", seq: 0, debounceTimer: null, built: false };
+
+// #view-audit 里的筛选栏 + 分页器是动态创建的(index.html 由主 agent 并行维护,不能改)。
+// built 标记保证只插入一次;样式走 features.css 的 .pager- 前缀。
+function ensureAuditChrome() {
+  if (auditPaged.built) return;
+  const view = $("#view-audit");
+  const list = $("#audit-list");
+  if (!view || !list) return;
+  const bar = document.createElement("div");
+  bar.className = "pager-filterbar";
+
+  const qWrap = document.createElement("div");
+  qWrap.className = "search pager-qwrap";
+  const qIc = document.createElement("span");
+  qIc.innerHTML = svgIcon("search");
+  const qInp = document.createElement("input");
+  qInp.type = "search";
+  qInp.id = "audit-q";
+  qInp.placeholder = "按 用户 / 动作 / 目标 筛选…";
+  qInp.autocomplete = "off";
+  qWrap.appendChild(qIc); qWrap.appendChild(qInp);
+  qInp.addEventListener("input", () => {
+    clearTimeout(auditPaged.debounceTimer);
+    auditPaged.debounceTimer = setTimeout(() => {
+      auditPaged.q = qInp.value.trim();
+      auditPaged.offset = 0;
+      loadAudit();
+    }, 300);
+  });
+
+  const actSel = document.createElement("select");
+  actSel.id = "audit-action";
+  actSel.className = "pager-actionsel";
+  actSel.title = "按动作筛选";
+  const blankOpt = document.createElement("option");
+  blankOpt.value = "";
+  blankOpt.textContent = "全部动作";
+  actSel.appendChild(blankOpt);
+  actSel.addEventListener("change", () => {
+    auditPaged.action = actSel.value;
+    auditPaged.offset = 0;
+    loadAudit();
+  });
+
+  bar.appendChild(qWrap); bar.appendChild(actSel);
+  list.parentNode.insertBefore(bar, list);
+
+  const pager = document.createElement("div");
+  pager.className = "pager";
+  pager.id = "audit-pager";
+  list.parentNode.insertBefore(pager, list.nextSibling);
+  auditPaged.built = true;
+}
+
+// 动作下拉的选项:后端 /api/audit/paged 的 action 是精确匹配,这里从当前页数据
+// + 常见动作名聚合,避免为了下拉单独发一次全量请求。
+// knownActions 跨页累积,否则翻页后下拉里的选项会跟着当前页变化,选中的动作会"消失"。
+const auditKnownActions = new Set([
+  "登录", "登出", "存储库", "编辑存储库", "新建文件夹", "改名", "删除", "移动", "复制",
+  "上传", "取消上传", "分享", "回收站", "保险箱", "用户管理", "吊销会话", "修改设置",
+  "重建索引", "维护清理", "网络唤醒", "清空设备",
+]);
+function auditActionOptions() {
+  for (const a of (state.audit || [])) if (a && a.action) auditKnownActions.add(a.action);
+  return Array.from(auditKnownActions);
+}
+function syncAuditActionOptions() {
+  const sel = $("#audit-action");
+  if (!sel) return;
+  const cur = auditPaged.action;
+  sel.innerHTML = "";
+  const blank = document.createElement("option");
+  blank.value = ""; blank.textContent = "全部动作";
+  sel.appendChild(blank);
+  for (const name of auditActionOptions()) {
+    const o = document.createElement("option");
+    o.value = name; o.textContent = name;
+    sel.appendChild(o);
+  }
+  sel.value = cur || "";
+  if (sel.value !== (cur || "")) { sel.value = ""; auditPaged.action = ""; }
+}
+
+function renderAuditPager() {
+  const pager = $("#audit-pager");
+  if (!pager) return;
+  pager.innerHTML = "";
+  const total = auditPaged.total;
+  const limit = auditPaged.limit;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const cur = Math.min(pages, Math.floor(auditPaged.offset / limit) + 1);
+  const from = total === 0 ? 0 : auditPaged.offset + 1;
+  const to = Math.min(total, auditPaged.offset + (state.audit || []).length);
+
+  const info = document.createElement("span");
+  info.className = "pager-info";
+  info.textContent = `共 ${total} 条 · 第 ${from}-${to} 条`;
+  pager.appendChild(info);
+
+  const prev = document.createElement("button");
+  prev.type = "button"; prev.className = "pager-btn"; prev.textContent = "上一页";
+  prev.disabled = cur <= 1;
+  prev.onclick = () => { auditPaged.offset = (cur - 2) * limit; loadAudit(); };
+  pager.appendChild(prev);
+
+  // 页码窗口:最多显示 7 个,超出时用省略页提示,避免页数很大时按钮挤爆
+  const mkPageBtn = (n) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pager-btn" + (n === cur ? " on" : "");
+    b.textContent = String(n);
+    b.setAttribute("aria-current", n === cur ? "page" : "false");
+    b.onclick = () => { auditPaged.offset = (n - 1) * limit; loadAudit(); };
+    return b;
+  };
+  const mkEll = () => { const s = document.createElement("span"); s.className = "pager-ell"; s.textContent = "…"; return s; };
+  const win = 7;
+  let lo = Math.max(1, cur - Math.floor(win / 2));
+  let hi = Math.min(pages, lo + win - 1);
+  lo = Math.max(1, hi - win + 1);
+  if (lo > 1) pager.appendChild(mkPageBtn(1));
+  if (lo > 2) pager.appendChild(mkEll());
+  for (let n = lo; n <= hi; n++) pager.appendChild(mkPageBtn(n));
+  if (hi < pages - 1) pager.appendChild(mkEll());
+  if (hi < pages) pager.appendChild(mkPageBtn(pages));
+
+  const next = document.createElement("button");
+  next.type = "button"; next.className = "pager-btn"; next.textContent = "下一页";
+  next.disabled = cur >= pages;
+  next.onclick = () => { auditPaged.offset = cur * limit; loadAudit(); };
+  pager.appendChild(next);
+
+  const sizeSel = document.createElement("select");
+  sizeSel.className = "pager-size";
+  sizeSel.title = "每页条数";
+  for (const n of [20, 50, 100, 200]) {
+    const o = document.createElement("option");
+    o.value = String(n); o.textContent = n + " 条/页";
+    if (n === limit) o.selected = true;
+    sizeSel.appendChild(o);
+  }
+  sizeSel.onchange = () => {
+    auditPaged.limit = parseInt(sizeSel.value, 10) || 50;
+    auditPaged.offset = 0;
+    loadAudit();
+  };
+  pager.appendChild(sizeSel);
+}
+
 async function loadAudit() {
-  let list = [];
-  try { list = await api("/api/audit?limit=300"); } catch (e) { list = []; }
-  state.audit = list || [];
+  ensureAuditChrome();
   const box = $("#audit-list");
+  if (!box) return;
+  // seq 防竞态:快速切页/改筛选时,旧的慢响应不允许覆盖新结果
+  const seq = ++auditPaged.seq;
+  const parts = ["offset=" + auditPaged.offset, "limit=" + auditPaged.limit];
+  if (auditPaged.q) parts.push("q=" + enc(auditPaged.q));
+  if (auditPaged.action) parts.push("action=" + enc(auditPaged.action));
+  try {
+    const r = await api("/api/audit/paged?" + parts.join("&"));
+    if (seq !== auditPaged.seq) return;
+    state.audit = (r && Array.isArray(r.items)) ? r.items : [];
+    auditPaged.total = (r && typeof r.total === "number") ? r.total : state.audit.length;
+    // limit 夹取到后端上限(契约:最大 500),避免下拉之外的值让 offset 越界
+    if (r && typeof r.limit === "number") auditPaged.limit = Math.min(Math.max(1, r.limit), 500);
+    if (r && typeof r.offset === "number") auditPaged.offset = Math.max(0, r.offset);
+  } catch (e) {
+    if (seq !== auditPaged.seq) return;
+    state.audit = [];
+    auditPaged.total = 0;
+    box.innerHTML = "";
+    // csEmpty 定义在 11-media-search-devices.js;13 个模块拼接成一个脚本,
+    // 函数声明会整体提升,所以这里可以直接调用。
+    box.appendChild(csEmpty("加载失败: " + (e && e.message ? e.message : "未知错误")));
+    renderAuditPager();
+    return;
+  }
+  syncAuditActionOptions();
   box.innerHTML = "";
-  if (!state.audit.length) { box.innerHTML = '<div class="pempty">暂无记录</div>'; return; }
+  if (!state.audit.length) { box.innerHTML = '<div class="pempty">暂无记录</div>'; renderAuditPager(); return; }
   for (const a of state.audit) {
     const row = document.createElement("div"); row.className = "auditrow";
     const tm = document.createElement("span"); tm.className = "atime"; tm.textContent = a.time ? new Date(a.time * 1000).toLocaleString() : "";
@@ -5591,6 +6379,7 @@ async function loadAudit() {
     row.appendChild(tm); row.appendChild(us); row.appendChild(ac); row.appendChild(st);
     box.appendChild(row);
   }
+  renderAuditPager();
 }
 $("#btn-audit-refresh").onclick = loadAudit;
 

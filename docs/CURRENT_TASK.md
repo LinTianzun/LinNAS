@@ -4,23 +4,28 @@
 
 ## 进行中
 
-- 服务端 **1.9.3**（OPT-02 媒体库分批渲染）已上线 52700；Android **OPT-14 六步已完成**（传输中心→`MainActivityTransfers.kt`、媒体区→`MainActivityMedia.kt`、设置区→`MainActivitySettings.kt`、连接区→`MainActivityConnection.kt`、文件浏览区→`MainActivityBrowse.kt`、行操作区→`MainActivityRows.kt`；`MainActivity.kt` 2611→1118 行），单测/构建通过。后续：OPT-14 第七步（收藏/最近/筛选、批量操作区，可选）+ OPT-22 传输单测。
+- 服务端 **1.9.4**（OPT-26/27/28 一批用户请求改造）已完成并上线 52700；Android（未发布）**OPT-26 传输进度条 + 保险箱进度条 + 记录隔离** 已完成。**全部 12 项用户请求已交付**（Web：总览改版/三段式容量/六套主题/存储库卡片迁移/搜索文件夹/回收站网格/日志分页/音乐歌单；Android：上传进度条/保险箱记录隔离/保险箱进度条），单测/构建/浏览器实测通过，已 git commit。无进行中任务。
 
 ## 下一步（待办）
 
-1. 按 [RELEASING.md](../RELEASING.md) 把 **1.9.1** 部署到本机 52700（停旧实例 → 换 `linNas-server-1.9.1-windows-amd64.exe` → 启动）；保险箱旧明文仍需在 UI 点「加密现有文件」迁移（破坏性、需确认）。
-2. 优化计划剩余 Sprint 3 大项：**OPT-13** 拆 `app.js`（零依赖拼接或 esbuild 待定）、**OPT-14** 渐进拆 `MainActivity.kt`、**OPT-02** 媒体库真正虚拟列表（现仅 `DocumentFragment` 批量插入）。
-3. 完成 release 签名与 CI 发布自动化（见 [ROADMAP_BACKLOG.md](ROADMAP_BACKLOG.md) BL-002 / BL-003）。
-4. （可选）在 Android 7 / 14 双版本补测关键路径；M10 单机基本回归已通过。
-5. （可选）保险箱目录名加密（§6 方案 B：单容器 + 内部索引）。
+1. 按 [RELEASING.md](../RELEASING.md) 发布 **1.9.4** 产物到 `release/`（`release.ps1` 自动 build-ui + go build）；保险箱旧明文仍需在 UI 点「加密现有文件」迁移（破坏性、需确认）。
+2. （可选）Android 侧 OPT-26 改动随下次 APK 发布（当前 1.8.17 vc26，改动脉及进度条/保险箱，建议递增到 1.8.18 vc27）。
+3. （可选）优化计划剩余项：**OPT-02** 媒体库真正虚拟列表（现 `content-visibility` 跳渲染 + 分批渲染）、**OPT-14 第七步**（收藏/最近/筛选、批量操作区）、OPT-22 传输单测。
+4. 完成 release 签名与 CI 发布自动化（见 [ROADMAP_BACKLOG.md](ROADMAP_BACKLOG.md) BL-002 / BL-003）。
+5. （可选）在 Android 7 / 14 双版本补测关键路径；M10 单机基本回归已通过。
+6. （可选）保险箱目录名加密（§6 方案 B：单容器 + 内部索引）。
 
 ## 阻塞 / 风险
 
 - 单机基本回归已通过；完整多机型 / 系统版本矩阵未覆盖。
 - APK 为 debug 签名，不是生产签名包。
+- 保险箱传输记录接口 `GET /api/vault/transfers` 已上线但 Android 当前用本地状态渲染（不依赖该接口），后续可切换到服务端接口做跨端同步。
 
 ## 最近完成
 
+- 2026-11-29 服务端 **1.9.4 OPT-27 Web 总览改版 + 六套主题 + 存储库卡片迁移**：总览页 hero 横幅 + 40% 环形 + 8 KPI 磁贴 + 两列卡（存储容量概览三段式 非存储库占用/存储库占用/可用 + 图例；存储趋势；媒体与内容统计；磁盘健康「还剩 X GB 可用」）+ 快捷入口 6 方块 + 近期活动；主题两套→六套（墨绿/墨蓝/琥珀/云白/青瓷/暖沙 + 跟随系统，顶栏下拉菜单）；存储库操作卡片从首页迁到存储空间页；`/api/storage/summary` 每库加容量。浏览器实测（hero/8 KPI/三段图例/趋势/磁盘健康/主题菜单 7 项/存储空间库卡）通过；已替换重启 52700 到 1.9.4。
+- 2026-11-29 服务端 **1.9.4 OPT-28 搜索目录/日志分页/音乐歌单/保险箱传输记录**：`GET /api/search` 加 `type=dir|all` + `IndexHit.isDir`；`GET /api/audit/paged`（admin，分页+筛选，`/api/audit` 不变）；`GET/POST/PUT/DELETE /api/music/playlists`（按账号隔离）；`GET /api/vault/transfers`（保险箱传输记录与普通审计隔离）。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿。
+- 2026-11-29 Android（未发布）**OPT-26 上传进度条 + 保险箱进度条 + 记录隔离**：上传进度条 400ms 定时刷新 + 分块内进度节流；保险箱下载改 `KIND_VAULT` 不进普通列表、通知栏脱敏；`VaultActivity` 加传输记录 + `LinearProgressIndicator`；`vaultUpload` 加 `onProgress`。新增 `TransferProgress.kt` + 22 单测；单测 37/37、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第四步**：新增 `MainActivityConnection.kt`（186 行，10 个 internal 扩展函数）承接连接/登录/发现区；`MainActivity.kt` 1796→1624 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第三步**：新增 `MainActivitySettings.kt`（338 行，17 个 internal 扩展函数）承接设置页/备份区；`MainActivity.kt` 2117→1796 行；单测 15/15、assembleDebug 通过。
 - 2026-11-29 Android（未发布）**OPT-14 第二步**：新增 `MainActivityMedia.kt`（133 行，6 个 internal 扩展函数）承接媒体区；`MainActivity.kt` 2242→2117 行；单测 15/15、assembleDebug 通过。

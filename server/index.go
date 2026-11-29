@@ -62,6 +62,8 @@ type IndexHit struct {
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"modTime"`
 	Kind    string `json:"kind"` // video|image|audio|other
+	// IsDir 标记该条目是文件夹(目录的 kind 固定为 "dir",size 固定为 0)。
+	IsDir bool `json:"isDir"`
 }
 
 // OpenIndex opens/creates index.db in dataDir.
@@ -1107,30 +1109,71 @@ func kindForExt(ext string) string {
 // trigram 的分词单元是 3 个字符,更短的查询在索引里查不到任何 token。
 const searchFTSMinRunes = 3
 
+// searchScope 决定一次搜索覆盖的范围:只文件、只文件夹,或两者都要。
+// 默认是「只文件」——老客户端(Android)不带参数时行为必须保持不变。
+type searchScope string
+
+const (
+	scopeFile searchScope = "file" // 只搜文件
+	scopeDir  searchScope = "dir"  // 只搜文件夹
+	scopeAll  searchScope = "all"  // 文件夹 + 文件
+)
+
+// parseSearchScope 解析外部传入的 type 参数;无法识别时退回「只文件」,
+// 这样老客户端不带 type(或传了别的值)时仍是原来的行为。
+func parseSearchScope(s string) searchScope {
+	switch searchScope(strings.ToLower(strings.TrimSpace(s))) {
+	case scopeDir:
+		return scopeDir
+	case scopeAll:
+		return scopeAll
+	default:
+		return scopeFile
+	}
+}
+
+// scopeDirCond 拼出 is_dir 过滤条件;scopeAll 不加限制。
+// prefix 用于 FTS 路径(files.is_dir)与 LIKE 路径(is_dir)的表名差异。
+func scopeDirCond(scope searchScope, prefix string) string {
+	switch scope {
+	case scopeDir:
+		return ` AND ` + prefix + `is_dir = 1`
+	case scopeAll:
+		return ""
+	default:
+		return ` AND ` + prefix + `is_dir = 0`
+	}
+}
+
 // Search 按文件名检索。≥3 字符走 files_fts(trigram,子串语义);
 // 更短的查询(如中文两字词)回退 LIKE 全表扫 —— 此时 LIKE 反而更快。
-// 两条路径的返回顺序一致(先视频/图片/音频,再按文件名),便于前端复用。
-func (ix *Index) Search(q string, libID string, limit int) ([]IndexHit, error) {
+// 两条路径的返回顺序一致(先文件夹,再视频/图片/音频,最后按文件名),便于前端复用。
+// scopes 可选:不传或传空按「只搜文件」处理,保持旧客户端的行为不变。
+func (ix *Index) Search(q string, libID string, limit int, scopes ...searchScope) ([]IndexHit, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
+	}
+	scope := scopeFile
+	if len(scopes) > 0 && scopes[0] != "" {
+		scope = scopes[0]
 	}
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return []IndexHit{}, nil
 	}
 	if len([]rune(q)) >= searchFTSMinRunes {
-		hits, err := ix.searchNameFTS(q, libID, limit)
+		hits, err := ix.searchNameFTS(q, libID, limit, scope)
 		if err == nil {
 			return hits, nil
 		}
 		// 索引不可用(老库未回填/虚拟表缺失)时静默退回 LIKE,不影响可用性。
 		log.Printf("文件名全文检索失败,回退 LIKE: %v", err)
 	}
-	return ix.searchNameLike(q, libID, limit)
+	return ix.searchNameLike(q, libID, limit, scope)
 }
 
 // searchNameFTS 用 files_fts 做子串检索:引号包裹成短语,内部引号双写转义。
-func (ix *Index) searchNameFTS(q, libID string, limit int) ([]IndexHit, error) {
+func (ix *Index) searchNameFTS(q, libID string, limit int, scope searchScope) ([]IndexHit, error) {
 	match := `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
 	where := `files_fts MATCH ?`
 	args := []any{match}
@@ -1138,11 +1181,12 @@ func (ix *Index) searchNameFTS(q, libID string, limit int) ([]IndexHit, error) {
 		where += ` AND files.lib_id = ?`
 		args = append(args, libID)
 	}
+	where += scopeDirCond(scope, "files.")
 	args = append(args, limit)
-	rows, err := ix.db.Query(`SELECT files.lib_id,files.path,files.name,files.size,files.mod_time,files.kind
+	rows, err := ix.db.Query(`SELECT files.lib_id,files.path,files.name,files.size,files.mod_time,files.kind,files.is_dir
 		FROM files_fts JOIN files ON files.rowid = files_fts.rowid
-		WHERE `+where+` AND files.is_dir = 0
-		ORDER BY CASE files.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 WHEN 'audio' THEN 2 ELSE 3 END, files.name
+		WHERE `+where+`
+		ORDER BY files.is_dir DESC, CASE files.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 WHEN 'audio' THEN 2 ELSE 3 END, files.name
 		LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
@@ -1152,16 +1196,16 @@ func (ix *Index) searchNameFTS(q, libID string, limit int) ([]IndexHit, error) {
 }
 
 // searchNameLike 是短查询的回退路径。
-func (ix *Index) searchNameLike(q, libID string, limit int) ([]IndexHit, error) {
+func (ix *Index) searchNameLike(q, libID string, limit int, scope searchScope) ([]IndexHit, error) {
 	args := []any{"%" + likeEscape(q) + "%"}
-	where := `name LIKE ? ESCAPE '\' AND is_dir = 0`
+	where := `name LIKE ? ESCAPE '\'` + scopeDirCond(scope, "")
 	if libID != "" {
 		where += " AND lib_id = ?"
 		args = append(args, libID)
 	}
 	args = append(args, limit)
-	rows, err := ix.db.Query(`SELECT lib_id,path,name,size,mod_time,kind FROM files WHERE `+where+
-		` ORDER BY CASE kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 WHEN 'audio' THEN 2 ELSE 3 END, name LIMIT ?`, args...)
+	rows, err := ix.db.Query(`SELECT lib_id,path,name,size,mod_time,kind,is_dir FROM files WHERE `+where+
+		` ORDER BY is_dir DESC, CASE kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 WHEN 'audio' THEN 2 ELSE 3 END, name LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1202,7 +1246,7 @@ func (ix *Index) Media(kind, libID, sortBy string, offset, limit int, hidden []s
 		args = append(args, prefix, likeEscape(prefix)+"/%")
 	}
 	args = append(args, limit, offset)
-	rows, err := ix.db.Query(`SELECT lib_id,path,name,size,mod_time,kind FROM files WHERE `+where+
+	rows, err := ix.db.Query(`SELECT lib_id,path,name,size,mod_time,kind,is_dir FROM files WHERE `+where+
 		` ORDER BY `+order+` LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, err
@@ -1212,11 +1256,33 @@ func (ix *Index) Media(kind, libID, sortBy string, offset, limit int, hidden []s
 }
 
 func scanHits(rows *sql.Rows) ([]IndexHit, error) {
+	// 结果集可能有 6 列(不带 is_dir)或 7 列(带 is_dir):按实际列数决定读法,
+	// 这样历史调用点(存储分析等只 SELECT 6 列的查询)不必同步改 SQL。
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	hasIsDir := len(cols) >= 7
 	out := []IndexHit{}
 	for rows.Next() {
 		var h IndexHit
-		if err := rows.Scan(&h.LibID, &h.Path, &h.Name, &h.Size, &h.ModTime, &h.Kind); err != nil {
+		var isDir int
+		dest := []any{&h.LibID, &h.Path, &h.Name, &h.Size, &h.ModTime, &h.Kind}
+		if hasIsDir {
+			dest = append(dest, &isDir)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
+		}
+		if !hasIsDir && h.Kind == "dir" {
+			// 老查询没有 is_dir 列,按 kind 推断(目录行的 kind 固定为 "dir")。
+			isDir = 1
+		}
+		// 目录条目的 size 固定为 0、kind 固定为 "dir",前端据此画文件夹图标。
+		if isDir != 0 {
+			h.IsDir = true
+			h.Size = 0
+			h.Kind = "dir"
 		}
 		out = append(out, h)
 	}

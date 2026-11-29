@@ -136,7 +136,6 @@ function loadStorageTab() {
 async function loadStorageSummary() {
   const el = $("#storage-overview");
   const sub = $("#storage-sub");
-  el.innerHTML = "";
   try {
     const s = await api("/api/storage/summary");
     renderStorageSummary(s);
@@ -149,26 +148,16 @@ async function loadStorageSummary() {
 function renderStorageSummary(s) {
   const el = $("#storage-overview");
   const sub = $("#storage-sub");
-  el.innerHTML = "";
   const libs = (s && s.libs) || [];
   state.storageLibs = libs;
-  sub.textContent = `共 ${s.totalFiles || 0} 个文件 · 占用 ${fmtSize(s.totalBytes || 0)}`;
-  if (!libs.length) { el.innerHTML = '<div class="st-empty">暂无索引数据（需先建立文件索引）</div>'; renderDiskHealth(); return; }
-  for (const lib of libs) {
-    const card = document.createElement("div"); card.className = "st-card";
-    card.innerHTML = `
-      <div class="st-top">
-        <div class="lc-disc">${svgIcon("drive")}</div>
-        <div class="st-titles"><div class="st-name"></div><div class="st-path"></div></div>
-      </div>
-      <div class="st-meta"><span class="st-files"></span><span class="st-size"></span></div>`;
-    card.querySelector(".st-name").textContent = lib.name || lib.id;
-    card.querySelector(".st-path").textContent = lib.path || "";
-    card.querySelector(".st-files").textContent = `${lib.files || 0} 个文件`;
-    card.querySelector(".st-size").textContent = fmtSize(lib.bytes || 0);
-    el.appendChild(card);
-  }
-  renderDiskHealth();
+  const libCount = (state.libs || []).length;
+  const totalMB = (state.disks || []).reduce((sum, d) => sum + (d.totalMB || 0), 0);
+  const freeMB = (state.disks || []).reduce((sum, d) => sum + (d.freeMB || 0), 0);
+  sub.textContent = libCount
+    ? `${libCount} 个存储库 · 共 ${fmtSize(totalMB * 1e6)} 容量剩余 ${fmtSize(freeMB * 1e6)} 可用`
+    : `共 ${s.totalFiles || 0} 个文件 · 占用 ${fmtSize(s.totalBytes || 0)}`;
+  // 存储库操作卡片（浏览/设置/移除 + 橙色容量条）与总览容量条同语义：宽度=已用占比
+  renderLibCards(el, { emptyHint: "添加 H:\\、I:\\ 等目录,手机和浏览器就能开始上传、播放。" });
 }
 
 async function loadStorageLarge() {

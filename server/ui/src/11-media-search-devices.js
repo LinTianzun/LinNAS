@@ -214,16 +214,56 @@ $("#in-global-search").oninput = (e) => {
   searchTimer = setTimeout(() => doGlobalSearch(q), 250);
 };
 
-// 搜索范围分段: 文件名 / 内容 / 全部
-$$("#search-scope button").forEach((b) => {
-  b.onclick = () => {
-    const s = b.dataset.scope;
-    state.searchScope = (s === "file" || s === "content") ? s : "all";
-    syncSearchScope();
-    const q = $("#in-global-search").value.trim();
-    if (q) doGlobalSearch(q); else clearSearchView();
-  };
-});
+// 搜索范围分段: 文件名 / 文件夹 / 内容 / 全部
+// 「文件夹」按钮由 JS 动态插入(index.html 由主 agent 并行维护,不能改),插完再统一用
+// 事件代理处理点击:这样即便初始化跑多次,也不会重复插入按钮或重复绑定事件。
+const SEARCH_SCOPE_SEG = $("#search-scope");
+const SEARCH_SCOPE_ORDER = ["file", "dir", "content", "all"];
+const SEARCH_SCOPE_LABEL = { file: "文件名", dir: "文件夹", content: "内容", all: "全部" };
+function ensureSearchScopeButtons() {
+  const seg = SEARCH_SCOPE_SEG;
+  if (!seg) return;
+  // 用 seg 自身的 querySelectorAll 而不是全局 $$("#search-scope button"):
+  // 作用域限定在这个容器里,不依赖选择器引擎对后代组合的解析,也不会误取到别处的按钮。
+  const byScope = Object.create(null);
+  Array.prototype.forEach.call(seg.querySelectorAll("button"), (b) => {
+    if (b.dataset && b.dataset.scope) byScope[b.dataset.scope] = b;
+  });
+  SEARCH_SCOPE_ORDER.forEach((scope, idx) => {
+    if (byScope[scope]) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.scope = scope;
+    b.setAttribute("role", "tab");
+    b.textContent = SEARCH_SCOPE_LABEL[scope];
+    // 按 file → dir → content → all 的固定顺序插入:找后面第一个已存在的档位作为锚点。
+    // 这里遍历容器内的按钮而不是用 button[data-scope=...] 选择器,避免依赖属性选择器。
+    let ref = null;
+    const existing = Array.prototype.slice.call(seg.querySelectorAll("button"));
+    for (let i = idx + 1; i < SEARCH_SCOPE_ORDER.length && !ref; i++) {
+      const want = SEARCH_SCOPE_ORDER[i];
+      for (const cand of existing) {
+        if (cand.dataset && cand.dataset.scope === want) { ref = cand; break; }
+      }
+    }
+    if (ref) seg.insertBefore(b, ref); else seg.appendChild(b);
+    byScope[scope] = b;
+  });
+}
+if (SEARCH_SCOPE_SEG) {
+  ensureSearchScopeButtons();
+  SEARCH_SCOPE_SEG.addEventListener("click", (ev) => {
+    const b = (ev.target && ev.target.closest) ? ev.target.closest("button") : null;
+    if (!b || !SEARCH_SCOPE_SEG.contains(b) || !b.dataset.scope) return;
+    setSearchScope(b.dataset.scope);
+  });
+}
+function setSearchScope(s) {
+  state.searchScope = (s === "file" || s === "dir" || s === "content") ? s : "all";
+  syncSearchScope();
+  const q = $("#in-global-search").value.trim();
+  if (q) doGlobalSearch(q); else clearSearchView();
+}
 function syncSearchScope() {
   const scope = state.searchScope || "all";
   $$("#search-scope button").forEach((b) => {
@@ -280,13 +320,22 @@ async function doGlobalSearch(q) {
       state.searchResults = Array.isArray(items) ? items : [];
       renderSearchResults();
       $("#search-sub").textContent = `找到 ${state.searchResults.length} 个文件`;
+    } else if (scope === "dir") {
+      // 只搜文件夹:type=dir 时后端只返回目录条目
+      const items = await api("/api/search?q=" + enc(q) + "&type=dir&limit=200");
+      if (seq !== state.searchSeq) return;
+      state.searchResults = Array.isArray(items) ? items : [];
+      renderSearchDirResults();
+      $("#search-sub").textContent = `找到 ${state.searchResults.length} 个文件夹`;
     } else if (scope === "content") {
       const r = await api("/api/search/content?q=" + enc(q) + "&limit=50");
       if (seq !== state.searchSeq) return;
       renderContentResults(q, r);
     } else {
+      // 全部:一次 type=all 请求拿回文件 + 文件夹(前端按 isDir 分组),
+      // 内容命中来自内容索引,是另一份数据源,仍然并进来以免「全部」丢掉内容搜索。
       const both = await Promise.all([
-        api("/api/search?q=" + enc(q) + "&limit=200").catch(() => []),
+        api("/api/search?q=" + enc(q) + "&type=all&limit=200").catch(() => []),
         api("/api/search/content?q=" + enc(q) + "&limit=50").catch(() => ({ hits: [], total: 0 })),
       ]);
       if (seq !== state.searchSeq) return;
@@ -324,6 +373,48 @@ function renderSearchResults() {
   const list = $("#search-list"); list.className = "file-list"; list.innerHTML = "";
   if (!state.searchResults.length) { list.innerHTML = '<div class="pempty">没有找到匹配文件</div>'; return; }
   for (const it of state.searchResults) list.appendChild(fileResultRow(it));
+}
+
+// 文件夹搜索结果行:文件夹图标,整行点击即进入该目录(复用 openPath)
+function dirResultRow(it) {
+  const row = document.createElement("div");
+  row.className = "frow sr-row cs-folder-row";
+  const icon = document.createElement("div");
+  icon.className = "fi t-dir";
+  icon.innerHTML = svgIcon("folder");
+  const meta = document.createElement("div"); meta.className = "fmain";
+  const nm = document.createElement("div"); nm.className = "fname"; nm.textContent = it.name;
+  const sp = document.createElement("div"); sp.className = "spath"; sp.textContent = it.path;
+  meta.appendChild(nm); meta.appendChild(sp);
+  const acts = document.createElement("div"); acts.className = "facts";
+  const open = document.createElement("button");
+  open.className = "btn icon-btn"; open.title = "打开该文件夹";
+  open.innerHTML = svgIcon("folder");
+  open.onclick = (ev) => { ev.stopPropagation(); openBookmarkDir(it); };
+  acts.appendChild(open);
+  row.appendChild(icon); row.appendChild(meta); row.appendChild(acts);
+  row.title = "打开文件夹 " + (it.name || "");
+  row.onclick = () => openBookmarkDir(it);
+  return row;
+}
+
+// 进入搜索结果里的文件夹:文件夹条目 path 就是目录自身的虚拟路径
+function openBookmarkDir(it) {
+  const vp = it && it.path ? String(it.path) : "";
+  if (!vp) { toast("无法定位该文件夹"); return; }
+  if (vp.charAt(0) !== "/") {
+    if (it.libId) { openPath("/" + it.libId + "/" + vp.replace(/^\/+/, "")); return; }
+    openPath("/" + vp);
+    return;
+  }
+  openPath(vp);
+}
+
+// 只显示文件夹(搜索范围「文件夹」档)
+function renderSearchDirResults() {
+  const list = $("#search-list"); list.className = "file-list"; list.innerHTML = "";
+  if (!state.searchResults.length) { list.innerHTML = '<div class="pempty">没有找到匹配文件夹</div>'; return; }
+  for (const it of state.searchResults) list.appendChild(dirResultRow(it));
 }
 
 // ---- 内容搜索结果(批次 3) ----
@@ -419,16 +510,26 @@ function renderContentResults(q, r) {
   for (const h of hits) list.appendChild(contentHitEl(h, q));
   if (r && r.truncated) list.appendChild(csEmpty("结果较多，仅显示前 " + hits.length + " 个文件"));
 }
+// 「全部」档:type=all 一次返回文件 + 文件夹,这里按 isDir 分成两组,
+// 文件夹组在前(用户搜目录时通常更关心),每组带标题与计数。
 function renderSearchAll(q, fileItems, contentR) {
   const list = $("#search-list"); list.className = "file-list"; list.innerHTML = "";
-  const files = Array.isArray(fileItems) ? fileItems : [];
+  const items = Array.isArray(fileItems) ? fileItems : [];
   const hits = (contentR && Array.isArray(contentR.hits)) ? contentR.hits : [];
   const cTotal = (contentR && typeof contentR.total === "number") ? contentR.total : hits.length;
+  const dirs = items.filter((it) => it && (it.isDir === true || it.kind === "dir"));
+  const files = items.filter((it) => it && !(it.isDir === true || it.kind === "dir"));
+
+  const dg = document.createElement("div"); dg.className = "cs-group";
+  dg.appendChild(csGroupHead("文件夹", dirs.length));
+  if (dirs.length) { for (const it of dirs) dg.appendChild(dirResultRow(it)); }
+  else dg.appendChild(csEmpty("没有匹配的文件夹"));
+  list.appendChild(dg);
 
   const fg = document.createElement("div"); fg.className = "cs-group";
-  fg.appendChild(csGroupHead("文件名匹配", files.length));
+  fg.appendChild(csGroupHead("文件", files.length));
   if (files.length) { for (const it of files) fg.appendChild(fileResultRow(it)); }
-  else fg.appendChild(csEmpty("没有匹配的文件名"));
+  else fg.appendChild(csEmpty("没有匹配的文件"));
   list.appendChild(fg);
 
   const cg = document.createElement("div"); cg.className = "cs-group";
@@ -437,7 +538,7 @@ function renderSearchAll(q, fileItems, contentR) {
   else cg.appendChild(csEmpty(CONTENT_EMPTY_HINT));
   list.appendChild(cg);
 
-  $("#search-sub").textContent = `文件名 ${files.length} 个 · 内容 ${cTotal} 个文件${(contentR && contentR.truncated) ? "（已截断）" : ""}`;
+  $("#search-sub").textContent = `文件夹 ${dirs.length} 个 · 文件 ${files.length} 个 · 内容 ${cTotal} 个文件${(contentR && contentR.truncated) ? "（已截断）" : ""}`;
 }
 
 /* ============================================================ 设备管理 */

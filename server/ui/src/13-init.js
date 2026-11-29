@@ -344,13 +344,187 @@ $("#btn-add-user").onclick = async () => {
 $("#btn-users-close").onclick = () => $("#dlg-users").close();
 
 /* ---------- 操作日志 ---------- */
+/* 分页状态只放在这里:切页只重渲染列表,不整页刷新;筛选(输入框/动作)变化时回第 1 页。 */
+const auditPaged = { offset: 0, limit: 50, total: 0, q: "", action: "", seq: 0, debounceTimer: null, built: false };
+
+// #view-audit 里的筛选栏 + 分页器是动态创建的(index.html 由主 agent 并行维护,不能改)。
+// built 标记保证只插入一次;样式走 features.css 的 .pager- 前缀。
+function ensureAuditChrome() {
+  if (auditPaged.built) return;
+  const view = $("#view-audit");
+  const list = $("#audit-list");
+  if (!view || !list) return;
+  const bar = document.createElement("div");
+  bar.className = "pager-filterbar";
+
+  const qWrap = document.createElement("div");
+  qWrap.className = "search pager-qwrap";
+  const qIc = document.createElement("span");
+  qIc.innerHTML = svgIcon("search");
+  const qInp = document.createElement("input");
+  qInp.type = "search";
+  qInp.id = "audit-q";
+  qInp.placeholder = "按 用户 / 动作 / 目标 筛选…";
+  qInp.autocomplete = "off";
+  qWrap.appendChild(qIc); qWrap.appendChild(qInp);
+  qInp.addEventListener("input", () => {
+    clearTimeout(auditPaged.debounceTimer);
+    auditPaged.debounceTimer = setTimeout(() => {
+      auditPaged.q = qInp.value.trim();
+      auditPaged.offset = 0;
+      loadAudit();
+    }, 300);
+  });
+
+  const actSel = document.createElement("select");
+  actSel.id = "audit-action";
+  actSel.className = "pager-actionsel";
+  actSel.title = "按动作筛选";
+  const blankOpt = document.createElement("option");
+  blankOpt.value = "";
+  blankOpt.textContent = "全部动作";
+  actSel.appendChild(blankOpt);
+  actSel.addEventListener("change", () => {
+    auditPaged.action = actSel.value;
+    auditPaged.offset = 0;
+    loadAudit();
+  });
+
+  bar.appendChild(qWrap); bar.appendChild(actSel);
+  list.parentNode.insertBefore(bar, list);
+
+  const pager = document.createElement("div");
+  pager.className = "pager";
+  pager.id = "audit-pager";
+  list.parentNode.insertBefore(pager, list.nextSibling);
+  auditPaged.built = true;
+}
+
+// 动作下拉的选项:后端 /api/audit/paged 的 action 是精确匹配,这里从当前页数据
+// + 常见动作名聚合,避免为了下拉单独发一次全量请求。
+// knownActions 跨页累积,否则翻页后下拉里的选项会跟着当前页变化,选中的动作会"消失"。
+const auditKnownActions = new Set([
+  "登录", "登出", "存储库", "编辑存储库", "新建文件夹", "改名", "删除", "移动", "复制",
+  "上传", "取消上传", "分享", "回收站", "保险箱", "用户管理", "吊销会话", "修改设置",
+  "重建索引", "维护清理", "网络唤醒", "清空设备",
+]);
+function auditActionOptions() {
+  for (const a of (state.audit || [])) if (a && a.action) auditKnownActions.add(a.action);
+  return Array.from(auditKnownActions);
+}
+function syncAuditActionOptions() {
+  const sel = $("#audit-action");
+  if (!sel) return;
+  const cur = auditPaged.action;
+  sel.innerHTML = "";
+  const blank = document.createElement("option");
+  blank.value = ""; blank.textContent = "全部动作";
+  sel.appendChild(blank);
+  for (const name of auditActionOptions()) {
+    const o = document.createElement("option");
+    o.value = name; o.textContent = name;
+    sel.appendChild(o);
+  }
+  sel.value = cur || "";
+  if (sel.value !== (cur || "")) { sel.value = ""; auditPaged.action = ""; }
+}
+
+function renderAuditPager() {
+  const pager = $("#audit-pager");
+  if (!pager) return;
+  pager.innerHTML = "";
+  const total = auditPaged.total;
+  const limit = auditPaged.limit;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const cur = Math.min(pages, Math.floor(auditPaged.offset / limit) + 1);
+  const from = total === 0 ? 0 : auditPaged.offset + 1;
+  const to = Math.min(total, auditPaged.offset + (state.audit || []).length);
+
+  const info = document.createElement("span");
+  info.className = "pager-info";
+  info.textContent = `共 ${total} 条 · 第 ${from}-${to} 条`;
+  pager.appendChild(info);
+
+  const prev = document.createElement("button");
+  prev.type = "button"; prev.className = "pager-btn"; prev.textContent = "上一页";
+  prev.disabled = cur <= 1;
+  prev.onclick = () => { auditPaged.offset = (cur - 2) * limit; loadAudit(); };
+  pager.appendChild(prev);
+
+  // 页码窗口:最多显示 7 个,超出时用省略页提示,避免页数很大时按钮挤爆
+  const mkPageBtn = (n) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pager-btn" + (n === cur ? " on" : "");
+    b.textContent = String(n);
+    b.setAttribute("aria-current", n === cur ? "page" : "false");
+    b.onclick = () => { auditPaged.offset = (n - 1) * limit; loadAudit(); };
+    return b;
+  };
+  const mkEll = () => { const s = document.createElement("span"); s.className = "pager-ell"; s.textContent = "…"; return s; };
+  const win = 7;
+  let lo = Math.max(1, cur - Math.floor(win / 2));
+  let hi = Math.min(pages, lo + win - 1);
+  lo = Math.max(1, hi - win + 1);
+  if (lo > 1) pager.appendChild(mkPageBtn(1));
+  if (lo > 2) pager.appendChild(mkEll());
+  for (let n = lo; n <= hi; n++) pager.appendChild(mkPageBtn(n));
+  if (hi < pages - 1) pager.appendChild(mkEll());
+  if (hi < pages) pager.appendChild(mkPageBtn(pages));
+
+  const next = document.createElement("button");
+  next.type = "button"; next.className = "pager-btn"; next.textContent = "下一页";
+  next.disabled = cur >= pages;
+  next.onclick = () => { auditPaged.offset = cur * limit; loadAudit(); };
+  pager.appendChild(next);
+
+  const sizeSel = document.createElement("select");
+  sizeSel.className = "pager-size";
+  sizeSel.title = "每页条数";
+  for (const n of [20, 50, 100, 200]) {
+    const o = document.createElement("option");
+    o.value = String(n); o.textContent = n + " 条/页";
+    if (n === limit) o.selected = true;
+    sizeSel.appendChild(o);
+  }
+  sizeSel.onchange = () => {
+    auditPaged.limit = parseInt(sizeSel.value, 10) || 50;
+    auditPaged.offset = 0;
+    loadAudit();
+  };
+  pager.appendChild(sizeSel);
+}
+
 async function loadAudit() {
-  let list = [];
-  try { list = await api("/api/audit?limit=300"); } catch (e) { list = []; }
-  state.audit = list || [];
+  ensureAuditChrome();
   const box = $("#audit-list");
+  if (!box) return;
+  // seq 防竞态:快速切页/改筛选时,旧的慢响应不允许覆盖新结果
+  const seq = ++auditPaged.seq;
+  const parts = ["offset=" + auditPaged.offset, "limit=" + auditPaged.limit];
+  if (auditPaged.q) parts.push("q=" + enc(auditPaged.q));
+  if (auditPaged.action) parts.push("action=" + enc(auditPaged.action));
+  try {
+    const r = await api("/api/audit/paged?" + parts.join("&"));
+    if (seq !== auditPaged.seq) return;
+    state.audit = (r && Array.isArray(r.items)) ? r.items : [];
+    auditPaged.total = (r && typeof r.total === "number") ? r.total : state.audit.length;
+    // limit 夹取到后端上限(契约:最大 500),避免下拉之外的值让 offset 越界
+    if (r && typeof r.limit === "number") auditPaged.limit = Math.min(Math.max(1, r.limit), 500);
+    if (r && typeof r.offset === "number") auditPaged.offset = Math.max(0, r.offset);
+  } catch (e) {
+    if (seq !== auditPaged.seq) return;
+    state.audit = [];
+    auditPaged.total = 0;
+    box.innerHTML = "";
+    // csEmpty 定义在 11-media-search-devices.js;13 个模块拼接成一个脚本,
+    // 函数声明会整体提升,所以这里可以直接调用。
+    box.appendChild(csEmpty("加载失败: " + (e && e.message ? e.message : "未知错误")));
+    renderAuditPager();
+    return;
+  }
+  syncAuditActionOptions();
   box.innerHTML = "";
-  if (!state.audit.length) { box.innerHTML = '<div class="pempty">暂无记录</div>'; return; }
+  if (!state.audit.length) { box.innerHTML = '<div class="pempty">暂无记录</div>'; renderAuditPager(); return; }
   for (const a of state.audit) {
     const row = document.createElement("div"); row.className = "auditrow";
     const tm = document.createElement("span"); tm.className = "atime"; tm.textContent = a.time ? new Date(a.time * 1000).toLocaleString() : "";
@@ -360,6 +534,7 @@ async function loadAudit() {
     row.appendChild(tm); row.appendChild(us); row.appendChild(ac); row.appendChild(st);
     box.appendChild(row);
   }
+  renderAuditPager();
 }
 $("#btn-audit-refresh").onclick = loadAudit;
 

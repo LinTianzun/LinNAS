@@ -2,6 +2,8 @@ package com.linnas.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.view.View
@@ -91,7 +93,104 @@ internal fun MainActivity.mimeOf(name: String): String {
 
 // ---------- 传输 ----------
 
+/**
+ * 上传进度条的定时刷新器。
+ *
+ * 为什么需要它:refreshTransfers() 只在手动操作时被调用,上传过程中没人重画进度条,
+ * LinearProgressIndicator 会一直停在旧值。这里用独立的 Handler 每 400ms 只刷上传区
+ * renderUploads(),不整页 refreshTransfers() —— 离线缓存/下载区不受影响,不会闪烁。
+ *
+ * 生命周期:传输页可见时运行(pageTransfers.visibility == VISIBLE 才续跑),
+ * 离开页签自动停;Activity 销毁时也自动停,不会泄漏 Handler。
+ */
+private const val TRANSFER_TICK_MS = 400L
+
+// 扩展函数没法给 MainActivity 加字段,而定时器状态必须和 Activity 一对一,
+// 所以放 WeakHashMap:Activity 被回收后条目自动消失,不会把 Activity 钉在内存里。
+private val tickerHandlers = java.util.WeakHashMap<MainActivity, Handler>()
+private val tickerRunnables = java.util.WeakHashMap<MainActivity, Runnable>()
+private val tickerObservers = java.util.WeakHashMap<MainActivity, androidx.lifecycle.LifecycleEventObserver>()
+
+/**
+ * 启动(或确保在跑)上传进度定时器;重复调用幂等。
+ *
+ * 生命周期完全由生命周期观察者兜底:
+ *  - ON_STOP(离开页面/退到后台):停掉,不在后台空转;
+ *  - ON_START:如果还有上传任务,重新拉起;
+ *  - ON_DESTROY:一定停掉并解除观察者,Handler 不会继续持有 Activity(防泄漏)。
+ * 观察者用生命周期而不是改 MainActivity 的 onDestroy,是因为 MainActivity.kt
+ * 正在被另一个 agent 拆分重构,不能去动它。
+ */
+internal fun MainActivity.startTransferTicker() {
+    if (tickerObservers.containsKey(this)) {
+        // 观察者已挂上,只要保证定时器在跑即可
+        if (!tickerHandlers.containsKey(this) && UploadService.progress.isNotEmpty()) {
+            postTransferTick()
+        }
+        return
+    }
+    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        when (event) {
+            androidx.lifecycle.Lifecycle.Event.ON_START ->
+                if (UploadService.progress.isNotEmpty()) postTransferTick()
+            androidx.lifecycle.Lifecycle.Event.ON_STOP -> stopTransferTicker()
+            androidx.lifecycle.Lifecycle.Event.ON_DESTROY -> {
+                stopTransferTicker()
+                tickerObservers.remove(this)?.let { lifecycle.removeObserver(it) }
+            }
+            else -> Unit
+        }
+    }
+    tickerObservers[this] = observer
+    lifecycle.addObserver(observer)
+    if (UploadService.progress.isNotEmpty()) postTransferTick()
+}
+
+/** 真正把定时器跑起来(可重复调用,内部保证只有一个 runnable 在队列里)。 */
+private fun MainActivity.postTransferTick() {
+    if (tickerHandlers.containsKey(this)) return
+    val handler = Handler(Looper.getMainLooper())
+    tickerHandlers[this] = handler
+    val runnable = object : Runnable {
+        override fun run() {
+            // Activity 已销毁:立即停,防止持有 Activity 引用造成泄漏
+            if (isFinishing || isDestroyed) {
+                tickerHandlers.remove(this@postTransferTick)
+                tickerRunnables.remove(this@postTransferTick)
+                return
+            }
+            // 只有传输页真的可见才刷;否则停掉,等下次回到传输页时由 refreshTransfers() 再拉起
+            val page = findViewById<View>(R.id.pageTransfers)
+            if (page == null || page.visibility != View.VISIBLE) {
+                tickerHandlers.remove(this@postTransferTick)
+                tickerRunnables.remove(this@postTransferTick)
+                return
+            }
+            renderUploads()
+            // 上传队列空了就停,避免没任务时还空转
+            if (UploadService.progress.isEmpty()) {
+                tickerHandlers.remove(this@postTransferTick)
+                tickerRunnables.remove(this@postTransferTick)
+                return
+            }
+            handler.postDelayed(this, TRANSFER_TICK_MS)
+        }
+    }
+    tickerRunnables[this] = runnable
+    handler.post(runnable)
+}
+
+/** 停掉上传进度定时器(离开传输页 / Activity 停止 / 销毁时调用)。 */
+internal fun MainActivity.stopTransferTicker() {
+    val handler = tickerHandlers.remove(this) ?: return
+    val runnable = tickerRunnables.remove(this)
+    if (runnable != null) handler.removeCallbacks(runnable)
+}
+
 internal fun MainActivity.refreshTransfers() {
+    // 有上传任务在跑时顺手把 400ms 刷新器拉起来(离开页签它自会停);
+    // 没有任务时不必启动,定时器空转没意义。
+    if (UploadService.progress.isNotEmpty()) startTransferTicker()
     renderUploads()
     renderOffline()
     renderDownloads()
@@ -100,28 +199,38 @@ internal fun MainActivity.refreshTransfers() {
 // ---------- 上传区 ----------
 
 internal fun MainActivity.renderUploads() {
-    transferList.removeAllViews()
-    uploadViews.clear()
     val tasks = UploadService.progress.values.toList()
     transferEmpty.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
+    // 每秒重建整列表会让进度条动画反复从 0 重播(闪烁),改成按任务名复用行视图:
+    // 新出现的任务才 inflate,已有的任务只更新文字与进度。
+    val used = mutableSetOf<String>()
     for (t in tasks) {
-        val v = layoutInflater.inflate(R.layout.item_transfer, transferList, false)
-        uploadViews[t.name] = v
-        val pct = if (t.size > 0) ((t.sent * 100) / t.size).toInt() else 0
+        used.add(t.name)
+        val v = uploadViews[t.name] ?: layoutInflater.inflate(R.layout.item_transfer, transferList, false).also {
+            uploadViews[t.name] = it
+            transferList.addView(it)
+        }
+        val pct = progressPercent(t.sent, t.size)
         val bps = uploadSpeeds.getOrPut(t.name) { SpeedMeter() }
             .update(System.currentTimeMillis(), t.sent)
         v.findViewById<TextView>(R.id.tname).text = t.name
         v.findViewById<TextView>(R.id.tstate).text = when {
             t.state == UploadService.ST_DONE -> "已完成"
+            t.state == UploadService.ST_CANCELLED -> "已取消"
             t.state.startsWith("失败") -> t.state
             else -> "${t.state} $pct%" + if (bps > 0) " · ${SpeedMeter.format(bps)}" else ""
         }
         val bar = v.findViewById<LinearProgressIndicator>(R.id.tprog)
         bar.max = 100
-        // 动画只在进度真的变化时播放,避免每 tick 重播动画造成"闪烁"
+        // 完成后满格进度条会让人以为还在上传 —— 直接隐藏
         val target = if (t.state == UploadService.ST_DONE) 100 else pct
-        if (bar.progress != target) bar.setProgressCompat(target, true)
         bar.visibility = if (t.state == UploadService.ST_DONE) View.GONE else View.VISIBLE
+        // 用 tag 记住上次设置的百分比再比较:bar.progress 是异步动画值,
+        // setProgressCompat 刚调用完立刻读,可能还没到位,靠它判断会误判导致动画重播。
+        if (v.tag != target) {
+            v.tag = target
+            bar.setProgressCompat(target, true)
+        }
         val actionable = t.state != UploadService.ST_DONE
         val btn = v.findViewById<com.google.android.material.button.MaterialButton>(R.id.tact)
         btn.visibility = if (actionable) View.VISIBLE else View.GONE
@@ -150,7 +259,11 @@ internal fun MainActivity.renderUploads() {
             refreshTransfers()
         }
         v.findViewById<View>(R.id.tmore).visibility = View.GONE
-        transferList.addView(v)
+    }
+    // 移除已经不在队列里的旧行
+    val gone = uploadViews.keys - used
+    for (name in gone) {
+        uploadViews.remove(name)?.let { transferList.removeView(it) }
     }
 }
 
@@ -227,7 +340,8 @@ internal fun MainActivity.renderOffline() {
 internal fun MainActivity.renderDownloads() {
     downloadList.removeAllViews()
     downloadViews.clear()
-    val downloads = TransferStore.all(this)
+    // 保险箱下载( kind=vault )属于隐私文件,不能出现在普通传输页 —— 只在保险箱页显示
+    val downloads = normalTransferItems(TransferStore.all(this))
     downloadEmpty.visibility = if (downloads.isEmpty()) View.VISIBLE else View.GONE
     for (d in downloads) {
         val v = layoutInflater.inflate(R.layout.item_transfer, downloadList, false)

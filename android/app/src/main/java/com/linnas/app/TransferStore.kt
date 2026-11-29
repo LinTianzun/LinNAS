@@ -19,6 +19,25 @@ object TransferStore {
     const val KIND_DOWNLOAD = "download"
     const val KIND_ZIP = "zip"
 
+    /**
+     * 保险箱下载的标记。
+     *
+     * 为什么保险箱下载也写进 TransferStore:TransferService 已经实现了进度、暂停/续传、
+     * 失败重试与状态流转,再写一套下载器属于重复劳动。但保险箱文件名属于隐私,
+     * 所以普通「传输」页必须按这个 kind 把它们过滤掉(见 normalTransferItems),
+     * 只在保险箱页展示。
+     */
+    const val KIND_VAULT = "vault"
+
+    /**
+     * 保险箱上传的标记。
+     *
+     * 与 KIND_VAULT 分开:上传不经过 TransferService(它没有可下载的 URL),
+     * 记录保存在 VaultActivity 自己的内存表里。两种 kind 都算"保险箱任务",
+     * 普通传输页一律不显示(见 isVaultTransferKind)。
+     */
+    const val KIND_VAULT_UPLOAD = "vault_upload"
+
     data class Item(
         val id: String,
         val title: String,

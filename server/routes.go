@@ -63,6 +63,11 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "GET", Pattern: "/api/stream", Handler: s.handleStream},
 		{Method: "GET", Pattern: "/api/thumb", Handler: s.handleThumb},
 		{Method: "GET", Pattern: "/api/search", Handler: s.handleSearch},
+		// 音乐自定义歌单(按账号隔离,所有登录角色可管理自己的歌单)
+		{Method: "GET", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsList},
+		{Method: "POST", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsCreate},
+		{Method: "PUT", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsUpdate},
+		{Method: "DELETE", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsDelete},
 		{Method: "GET", Pattern: "/api/search/content", Handler: s.handleSearchContent},
 		{Method: "GET", Pattern: "/api/content/status", Handler: s.handleContentStatus},
 		{Method: "GET", Pattern: "/api/media", Handler: s.handleMedia},
@@ -105,6 +110,8 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "POST", Pattern: "/api/vault/import", Handler: s.handleVaultImport},
 		{Method: "POST", Pattern: "/api/vault/export", Handler: s.handleVaultExport},
 		{Method: "POST", Pattern: "/api/vault/migrate", Handler: s.handleVaultMigrate},
+		// 保险箱专属传输记录(上传/下载/导入/导出),与普通操作日志分离
+		{Method: "GET", Pattern: "/api/vault/transfers", Handler: s.handleVaultTransfers},
 
 		// 设备管理
 		{Method: "GET", Pattern: "/api/devices", Handler: s.handleDevices},
@@ -123,6 +130,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "POST", Pattern: "/api/users/update", Handler: s.handleUsersUpdate},
 		{Method: "POST", Pattern: "/api/users/password", Handler: s.handleUsersPassword},
 		{Method: "GET", Pattern: "/api/audit", Handler: s.handleAuditList},
+		{Method: "GET", Pattern: "/api/audit/paged", Handler: s.handleAuditPaged},
 		{Method: "POST", Pattern: "/api/shares", Handler: s.handleSharesCreate},
 		{Method: "GET", Pattern: "/api/shares", Handler: s.handleSharesList},
 		{Method: "DELETE", Pattern: "/api/shares", Handler: s.handleSharesDelete},

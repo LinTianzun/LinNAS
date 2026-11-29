@@ -1,17 +1,73 @@
-/* ============================================================ 主题 */
+/* ============================================================ 主题（6 套 + 跟随系统） */
+const THEMES = [
+  { id: "dark",  name: "墨绿", swatch: "#06100C", dark: true,  meta: "#0b0d0c" },
+  { id: "blue",  name: "墨蓝", swatch: "#0B0D11", dark: true,  meta: "#0B0D11" },
+  { id: "amber", name: "琥珀", swatch: "#100D08", dark: true,  meta: "#100D08" },
+  { id: "light", name: "云白", swatch: "#F4F6FA", dark: false, meta: "#f5f3ee" },
+  { id: "mono",  name: "青瓷", swatch: "#E8F1ED", dark: false, meta: "#E8F1ED" },
+  { id: "warm",  name: "暖沙", swatch: "#FAF6F1", dark: false, meta: "#FAF6F1" },
+];
 function resolvedTheme() {
   if (state.theme === "system") return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  return state.theme;
+  return THEMES.some((t) => t.id === state.theme) ? state.theme : "dark";
 }
 function applyTheme() {
   const r = resolvedTheme();
   document.documentElement.dataset.theme = r;
-  document.querySelector('meta[name="theme-color"]').setAttribute("content", r === "light" ? "#f5f3ee" : "#0b0d0c");
+  const meta = THEMES.find((t) => t.id === r) || THEMES[0];
+  const mt = document.querySelector('meta[name="theme-color"]');
+  if (mt) mt.setAttribute("content", meta.meta);
   const btn = $("#btn-theme");
-  if (btn) { btn.innerHTML = svgIcon(r === "light" ? "moon" : "sun"); btn.title = r === "light" ? "切换到深色" : "切换到浅色"; }
+  if (btn) { btn.innerHTML = svgIcon(meta.dark ? "moon" : "sun"); btn.title = "主题"; }
+  renderThemeMenu();
 }
-function setTheme(t) { state.theme = t; localStorage.setItem("linnas_theme", t); applyTheme(); }
-$("#btn-theme").onclick = () => setTheme(resolvedTheme() === "light" ? "dark" : "light");
+function setTheme(t) { state.theme = t; localStorage.setItem("linnas_theme", t); applyTheme(); closeThemeMenu(); }
+function renderThemeMenu() {
+  const menu = $("#thememenu");
+  if (!menu) return;
+  menu.innerHTML = "";
+  const title = document.createElement("div");
+  title.className = "tm-title"; title.textContent = "主题";
+  menu.appendChild(title);
+  for (const th of THEMES) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tm-item" + (state.theme === th.id ? " active" : "");
+    b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", state.theme === th.id ? "true" : "false");
+    const sw = document.createElement("span"); sw.className = "tm-swatch"; sw.style.background = th.swatch;
+    const nm = document.createElement("span"); nm.textContent = th.name;
+    b.appendChild(sw); b.appendChild(nm);
+    if (state.theme === th.id) { const ck = document.createElement("span"); ck.className = "tm-check"; ck.textContent = "✓"; b.appendChild(ck); }
+    b.onclick = () => setTheme(th.id);
+    menu.appendChild(b);
+  }
+  const sep = document.createElement("div"); sep.className = "tm-sep"; menu.appendChild(sep);
+  const sys = document.createElement("button");
+  sys.type = "button"; sys.className = "tm-item" + (state.theme === "system" ? " active" : "");
+  sys.setAttribute("role", "menuitemradio"); sys.setAttribute("aria-checked", state.theme === "system" ? "true" : "false");
+  const sy = document.createElement("span"); sy.className = "tm-swatch"; sy.style.background = "linear-gradient(135deg,#F4F6FA 50%,#0B0D11 50%)";
+  const sn = document.createElement("span"); sn.textContent = "跟随系统";
+  sys.appendChild(sy); sys.appendChild(sn);
+  if (state.theme === "system") { const ck = document.createElement("span"); ck.className = "tm-check"; ck.textContent = "✓"; sys.appendChild(ck); }
+  sys.onclick = () => setTheme("system");
+  menu.appendChild(sys);
+}
+function closeThemeMenu() {
+  const menu = $("#thememenu"); const btn = $("#btn-theme");
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+function toggleThemeMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = $("#thememenu"); const btn = $("#btn-theme");
+  if (!menu) return;
+  const open = menu.hidden;
+  menu.hidden = !open;
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) renderThemeMenu();
+}
+const themeBtn = $("#btn-theme");
+if (themeBtn) themeBtn.onclick = toggleThemeMenu;
+document.addEventListener("click", (e) => { const wrap = $("#theme-wrap"); if (wrap && !wrap.contains(e.target)) closeThemeMenu(); });
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (state.theme === "system") applyTheme(); });
 
 /* ============================================================ 连接状态 */
@@ -100,27 +156,21 @@ function renderSidebar() {
   $("#btn-shares").hidden = !(isAdm || (logged && canWrite()));
 }
 
-function renderHome() {
-  const cards = $("#lib-cards");
-  const sub = $("#home-sub");
-  cards.innerHTML = "";
-  const libs = state.libs;
+/* 存储库操作卡片：供「存储库」页与「存储空间」页共用的渲染器 */
+function renderLibCards(container, opts) {
+  if (!container) return;
+  opts = opts || {};
+  container.innerHTML = "";
+  const libs = state.libs || [];
   if (!libs.length) {
-    sub.textContent = "";
-    cards.appendChild(emptyState("drive", "还没有存储库", "添加 H:\\、I:\\ 等目录,手机和浏览器就能开始上传、播放。", true));
+    if (opts.emptyHint) container.appendChild(emptyState("drive", "还没有存储库", opts.emptyHint, false));
     return;
   }
-  let totalFree = 0, totalAll = 0, diskCount = 0;
-  for (const d of state.disks) { if (d.totalMB) { totalFree += d.freeMB * 1e6; totalAll += d.totalMB * 1e6; diskCount++; } }
-  sub.textContent = diskCount
-    ? `${libs.length} 个存储库 · 共 ${fmtSize(totalAll)} 容量,剩余 ${fmtSize(totalFree)} 可用`
-    : `${libs.length} 个存储库 · 磁盘信息暂不可用`;
-
   for (const lib of libs) {
     const d = diskOf(lib.id);
+    const pct = d && d.totalMB ? Math.max(0, Math.min(100, Math.round((d.freeMB / d.totalMB) * 100))) : 0;
     const card = document.createElement("div");
     card.className = "lib-card" + (d ? "" : " offline");
-    const pct = d && d.totalMB ? Math.min(100, Math.round((d.freeMB / d.totalMB) * 100)) : 0;
     card.innerHTML = `
       <div class="lc-top">
         <div class="lc-disc">${svgIcon("drive")}</div>
@@ -154,8 +204,21 @@ function renderHome() {
       try { await api("/api/libs?id=" + enc(lib.id), { method: "DELETE" }); state.curLib = null; showHome(); await loadLibs(); await loadDisks(); toast("已移除"); }
       catch (e) { toast("失败: " + e.message); }
     };
-    cards.appendChild(card);
+    container.appendChild(card);
   }
+}
+
+function renderHome() {
+  const cards = $("#lib-cards");
+  const sub = $("#home-sub");
+  if (!cards) return;
+  const libs = state.libs || [];
+  let totalFree = 0, totalAll = 0, diskCount = 0;
+  for (const d of state.disks) { if (d.totalMB) { totalFree += d.freeMB * 1e6; totalAll += d.totalMB * 1e6; diskCount++; } }
+  sub.textContent = diskCount
+    ? `${libs.length} 个存储库 · 共 ${fmtSize(totalAll)} 容量,剩余 ${fmtSize(totalFree)} 可用`
+    : (libs.length ? `${libs.length} 个存储库 · 磁盘信息暂不可用` : "");
+  renderLibCards(cards, { emptyHint: "添加 H:\\、I:\\ 等目录,手机和浏览器就能开始上传、播放。" });
 }
 
 function emptyState(icon, title, hint, withAdd) {

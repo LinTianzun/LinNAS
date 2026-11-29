@@ -486,6 +486,8 @@ func (s *Server) handleVaultUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "加密写入失败: "+cerr.Error())
 		return
 	}
+	// 传输记录走 vault-transfers.json,不再进普通操作日志(见 security_audit.go)。
+	s.recordVaultTransfer("upload", currentUserName(r), display, n, joinRel(relDir, display))
 	writeJSON(w, 200, map[string]any{"name": display, "path": joinRel(relDir, display), "size": n})
 }
 
@@ -510,8 +512,14 @@ func (s *Server) handleVaultRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "文件不存在")
 		return
 	}
-	if r.URL.Query().Get("dl") != "" {
+	dl := r.URL.Query().Get("dl") != ""
+	if dl {
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+urlPathEscape(disp))
+	}
+	// 只有「下载」(带 dl=1)才记入保险箱传输记录;在线预览/播放不算,
+	// 否则看一次视频就会在记录里堆一条重复条目。
+	if dl {
+		s.recordVaultTransfer("download", currentUserName(r), disp, info.Size(), rel)
 	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	if encrypted {
@@ -613,11 +621,18 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, "创建目录失败: "+err.Error())
 			continue
 		}
+		// 先取源大小:导入会删掉源文件,搬完就 stat 不到了。
+		var srcSize int64
+		if si, serr := os.Stat(abs); serr == nil {
+			srcSize = si.Size()
+		}
 		if _, err := s.vaultImportOne(vmk, abs, targetDir); err != nil {
 			errs = append(errs, "导入失败: "+err.Error())
 			continue
 		}
 		indexChanges = append(indexChanges, IndexChange{Remove: vp})
+		// 导入成功:记一条(名字保留原文件名,path 是保险箱内目标位置)。
+		s.recordVaultTransfer("import", currentUserName(r), BaseVirtual(vp), srcSize, joinRel(req.Dest, BaseVirtual(vp)))
 		count++
 	}
 	s.indexUpdate(indexChanges...)
@@ -668,12 +683,18 @@ func (s *Server) handleVaultExport(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, "不存在: "+rel)
 			continue
 		}
+		var srcSize int64
+		if si, serr := os.Stat(src); serr == nil {
+			srcSize = si.Size()
+		}
 		dst, xerr := s.vaultExportOne(vmk, src, destAbs)
 		if xerr != nil {
 			errs = append(errs, "导出失败: "+xerr.Error())
 			continue
 		}
 		indexChanges = append(indexChanges, IndexChange{Add: VirtualPath(lib, dst)})
+		// 导出成功:按导出后的虚拟路径记一条(path 指向库内文件)。
+		s.recordVaultTransfer("export", currentUserName(r), filepath.Base(dst), srcSize, VirtualPath(lib, dst))
 		count++
 	}
 	s.indexUpdate(indexChanges...)

@@ -83,6 +83,63 @@ func (l *auditLog) Recent(limit int) []AuditEntry {
 	return out
 }
 
+// auditFilter 是 Page/Count 共用的过滤条件:q 对 Action/User/Path/Target 做
+// 不区分大小写的包含匹配(给 Web 端一个「搜 anything」的框),action 精确匹配。
+func auditMatch(e AuditEntry, q, action string) bool {
+	if action != "" && e.Action != action {
+		return false
+	}
+	if q == "" {
+		return true
+	}
+	needle := strings.ToLower(q)
+	return strings.Contains(strings.ToLower(e.Action), needle) ||
+		strings.Contains(strings.ToLower(e.User), needle) ||
+		strings.Contains(strings.ToLower(e.Path), needle) ||
+		strings.Contains(strings.ToLower(e.Target), needle)
+}
+
+// Page 返回倒序(newest first,与 Recent 一致)的分页切片。
+// offset/limit 由调用方钳制;过滤条件见 auditMatch。
+func (l *auditLog) Page(offset, limit int, q, action string) []AuditEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if limit <= 0 {
+		limit = 1
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	out := make([]AuditEntry, 0, limit)
+	// entries 是旧→新追加的,倒着走即是「最新在前」,跳过前 offset 条命中。
+	skipped := 0
+	for i := len(l.entries) - 1; i >= 0 && len(out) < limit; i-- {
+		e := l.entries[i]
+		if !auditMatch(e, q, action) {
+			continue
+		}
+		if skipped < offset {
+			skipped++
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// Count 返回过滤后的总条数,分页器据此算总页数。
+func (l *auditLog) Count(q, action string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, e := range l.entries {
+		if auditMatch(e, q, action) {
+			n++
+		}
+	}
+	return n
+}
+
 var auditActions = []struct{ prefix, action string }{
 	{"/api/users", "用户管理"},
 	{"/api/auth/revoke", "吊销会话"},
@@ -105,7 +162,22 @@ var auditActions = []struct{ prefix, action string }{
 	{"/api/devices/clear", "清空设备"},
 }
 
+// vaultTransferPaths 是保险箱的「传输类」子路径:上传/导入/导出/下载。
+// 它们有专属的 vault-transfers.json 记录(见 vault_transfers.go),不进普通
+// 操作日志,否则保险箱页与日志页会出现同一动作的两份记录,还把大文件名刷屏。
+// 非传输动作(setup/unlock/lock/delete/mkdir/改密)仍留在普通日志。
+var vaultTransferPaths = map[string]bool{
+	"/api/vault/upload": true,
+	"/api/vault/import": true,
+	"/api/vault/export": true,
+	"/api/vault/raw":    true,
+}
+
 func auditAction(p string) string {
+	// 保险箱传输类路径不进普通日志,也不给动作名(与 shouldAudit 的排除保持一致)。
+	if vaultTransferPaths[p] {
+		return ""
+	}
 	for _, m := range auditActions {
 		if strings.HasPrefix(p, m.prefix) {
 			return m.action
@@ -120,6 +192,10 @@ func shouldAudit(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	if p == "/api/upload/chunk" || p == "/api/upload/status" || p == "/api/auth/status" || p == "/api/auth/login" {
+		return false
+	}
+	// 保险箱传输类路径走专属记录,不进普通日志(预览也不算,见 vault.go)。
+	if vaultTransferPaths[p] {
 		return false
 	}
 	return auditAction(p) != ""

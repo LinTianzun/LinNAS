@@ -13,6 +13,7 @@ server/_*.log
 server/_*.err
 server/*.exe
 server/*.exe~
+/linNas-server.exe
 server/.linNasTrash/
 
 # ===== Go 构建产物 =====

@@ -494,19 +494,39 @@ class LinNasClient {
     fun vaultThumbUrl(vt: String, path: String, width: Int = 320): String =
         url("/api/vault/thumb", mapOf("vt" to vt, "path" to path, "w" to width.toString()))
 
-    fun vaultUpload(vt: String, name: String, streamFactory: () -> InputStream, size: Long, path: String = "") {
+    /**
+     * 保险箱上传(原始字节流)。
+     *
+     * [onProgress] 加在参数末尾并带默认值,现有调用点(`VaultActivity.pickFile`)无需改动;
+     * 回调的是"已写入 socket 的字节数",用于保险箱页的进度条。
+     * 节流放在 [ProgressThrottle] 里:64KB 缓冲一次回调太密,刷 UI 会卡。
+     */
+    fun vaultUpload(
+        vt: String,
+        name: String,
+        streamFactory: () -> InputStream,
+        size: Long,
+        path: String = "",
+        onProgress: (Long) -> Unit = {},
+    ) {
         val body = object : RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
             override fun contentLength() = size
             override fun writeTo(sink: okio.BufferedSink) {
+                val throttle = ProgressThrottle()
+                var sent = 0L
                 streamFactory().use { input ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
                         sink.write(buf, 0, n)
+                        sent += n
+                        if (throttle.shouldReport(System.currentTimeMillis(), sent)) onProgress(sent)
                     }
                 }
+                // 收尾一定要补一次:否则最后一个不足阈值的尾巴不会回调,进度条停在 99%
+                onProgress(sent)
             }
         }
         val q = if (path.isBlank()) mapOf("vt" to vt, "name" to name) else mapOf("vt" to vt, "name" to name, "path" to path)
@@ -883,6 +903,15 @@ class LinNasClient {
         var sent = init.getLong("received")
         val chunkSize = init.getLong("chunkSize").takeIf { it > 0 } ?: (5L * 1024 * 1024)
 
+        // 分块内进度:一块 5 MiB 只在块末回调一次的话,小文件根本看不到过程
+        // (0 → 100% 一跳到底)。这里把「已确认上传的字节 + 本块已读字节」报出去,
+        // 并用 ProgressThrottle 节流,避免每 64KB 刷一次 UI。
+        val throttle = ProgressThrottle()
+        fun reportChunkProgress(readInChunk: Long) {
+            val now = System.currentTimeMillis()
+            if (throttle.shouldReport(now, sent + readInChunk)) onProgress(sent + readInChunk)
+        }
+
         openStream().use { input ->
             // 续传:跳过已上传字节
             var skipped = 0L
@@ -902,6 +931,7 @@ class LinNasClient {
                     val n = input.read(buf, off, chunkLen - off)
                     if (n <= 0) throw IOException("读取文件提前结束")
                     off += n
+                    reportChunkProgress(off.toLong())
                 }
                 val body: RequestBody = buf.toRequestBody("application/octet-stream".toMediaType())
                 val req = Request.Builder()
