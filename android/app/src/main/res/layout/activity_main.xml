@@ -848,14 +848,14 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <!-- ========== 服务器管理 ========== -->
+                    <!-- ========== 服务器与安全 ========== -->
                     <TextView
                         style="@style/TextSection"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="24dp"
                         android:layout_marginBottom="10dp"
-                        android:text="服务器管理" />
+                        android:text="服务器与安全" />
 
                     <com.google.android.material.card.MaterialCardView
                         style="@style/CardGroup"
@@ -944,29 +944,27 @@
                                     android:contentDescription="进入"
                                     android:src="@drawable/ic_chevron" />
                             </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
-                            <View style="@style/RowDivider" />
+                    <!-- ========== 内容与服务 ========== -->
+                    <TextView
+                        style="@style/TextSection"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="24dp"
+                        android:layout_marginBottom="10dp"
+                        android:text="内容与服务" />
 
-                            <LinearLayout
-                                android:id="@+id/btnDevices"
-                                style="@style/RowItem">
+                    <com.google.android.material.card.MaterialCardView
+                        style="@style/CardGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
 
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="设备"
-                                    android:src="@drawable/ic_devices" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="设备管理" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical">
 
                             <LinearLayout
                                 android:id="@+id/btnVault"
@@ -1032,164 +1030,17 @@
                             <View style="@style/RowDivider" />
 
                             <LinearLayout
-                                android:id="@+id/btnAudit"
+                                android:id="@+id/btnDevices"
                                 style="@style/RowItem">
 
                                 <ImageView
                                     style="@style/RowIcon"
-                                    android:contentDescription="日志"
-                                    android:src="@drawable/ic_history" />
+                                    android:contentDescription="设备"
+                                    android:src="@drawable/ic_devices" />
 
                                 <TextView
                                     style="@style/RowTitle"
-                                    android:text="操作日志" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnSessions"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="会话"
-                                    android:src="@drawable/ic_session" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="会话管理" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnUsers"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="用户"
-                                    android:src="@drawable/ic_users" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="用户管理" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnWol"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="唤醒"
-                                    android:src="@drawable/ic_wake" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="网络唤醒" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnMaintenance"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="维护"
-                                    android:src="@drawable/ic_wrench" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="维护与索引" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnLibAdmin"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="存储库"
-                                    android:src="@drawable/ic_library" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="存储库管理" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnAddLib"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="存储库"
-                                    android:src="@drawable/ic_folder_add" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="添加存储库" />
-
-                                <ImageView
-                                    style="@style/RowChevron"
-                                    android:contentDescription="进入"
-                                    android:src="@drawable/ic_chevron" />
-                            </LinearLayout>
-
-                            <View style="@style/RowDivider" />
-
-                            <LinearLayout
-                                android:id="@+id/btnVersionCheck"
-                                style="@style/RowItem">
-
-                                <ImageView
-                                    style="@style/RowIcon"
-                                    android:contentDescription="版本"
-                                    android:src="@drawable/ic_update" />
-
-                                <TextView
-                                    style="@style/RowTitle"
-                                    android:text="版本检查 / 更新" />
+                                    android:text="设备管理" />
 
                                 <ImageView
                                     style="@style/RowChevron"
@@ -1199,6 +1050,209 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
+                    <!-- ========== 高级管理(默认收起) ========== -->
+                    <LinearLayout
+                        android:id="@+id/rowAdvancedHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="24dp"
+                        android:background="@drawable/bg_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="16dp"
+                        android:paddingTop="14dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="14dp">
+
+                        <TextView
+                            style="@style/TextSection"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="高级管理" />
+
+                        <TextView
+                            android:id="@+id/advancedToggle"
+                            style="@style/TextMeta"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="展开" />
+
+                        <ImageView
+                            android:id="@+id/advancedArrow"
+                            style="@style/RowChevron"
+                            android:contentDescription="展开高级管理"
+                            android:src="@drawable/ic_chevron" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/advancedGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <com.google.android.material.card.MaterialCardView
+                            style="@style/CardGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical">
+
+                                <LinearLayout
+                                    android:id="@+id/btnAudit"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="日志"
+                                        android:src="@drawable/ic_history" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="操作日志" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+
+                                <View style="@style/RowDivider" />
+
+                                <LinearLayout
+                                    android:id="@+id/btnSessions"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="会话"
+                                        android:src="@drawable/ic_session" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="会话管理" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+
+                                <View style="@style/RowDivider" />
+
+                                <LinearLayout
+                                    android:id="@+id/btnUsers"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="用户"
+                                        android:src="@drawable/ic_users" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="用户管理" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+
+                                <View style="@style/RowDivider" />
+
+                                <LinearLayout
+                                    android:id="@+id/btnWol"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="唤醒"
+                                        android:src="@drawable/ic_wake" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="网络唤醒" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+
+                                <View style="@style/RowDivider" />
+
+                                <LinearLayout
+                                    android:id="@+id/btnMaintenance"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="维护"
+                                        android:src="@drawable/ic_wrench" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="维护与索引" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+
+                                <View style="@style/RowDivider" />
+
+                                <LinearLayout
+                                    android:id="@+id/btnLibAdmin"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="存储库"
+                                        android:src="@drawable/ic_library" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="存储库管理" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+
+                                <View style="@style/RowDivider" />
+
+                                <LinearLayout
+                                    android:id="@+id/btnAddLib"
+                                    style="@style/RowItem">
+
+                                    <ImageView
+                                        style="@style/RowIcon"
+                                        android:contentDescription="存储库"
+                                        android:src="@drawable/ic_folder_add" />
+
+                                    <TextView
+                                        style="@style/RowTitle"
+                                        android:text="添加存储库" />
+
+                                    <ImageView
+                                        style="@style/RowChevron"
+                                        android:contentDescription="进入"
+                                        android:src="@drawable/ic_chevron" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+                    </LinearLayout>
+
                     <!-- ========== 外观 ========== -->
                     <TextView
                         style="@style/TextSection"
@@ -1206,7 +1260,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="24dp"
                         android:layout_marginBottom="10dp"
-                        android:text="外观" />
+                        android:text="外观 · 关于" />
 
                     <com.google.android.material.card.MaterialCardView
                         style="@style/CardGroup"
@@ -1264,19 +1318,37 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <!-- ========== 关于 ========== -->
-                    <TextView
-                        style="@style/TextSection"
-                        android:layout_width="wrap_content"
+                    <com.google.android.material.card.MaterialCardView
+                        style="@style/CardGroup"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
-                        android:layout_marginBottom="10dp"
-                        android:text="关于" />
+                        android:layout_marginTop="10dp">
+
+                        <LinearLayout
+                            android:id="@+id/btnVersionCheck"
+                            style="@style/RowItem">
+
+                            <ImageView
+                                style="@style/RowIcon"
+                                android:contentDescription="版本"
+                                android:src="@drawable/ic_update" />
+
+                            <TextView
+                                style="@style/RowTitle"
+                                android:text="版本检查 / 更新" />
+
+                            <ImageView
+                                style="@style/RowChevron"
+                                android:contentDescription="进入"
+                                android:src="@drawable/ic_chevron" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
                         style="@style/CardGroup"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"

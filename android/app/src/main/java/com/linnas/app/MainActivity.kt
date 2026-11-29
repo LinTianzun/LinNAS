@@ -1823,6 +1823,17 @@ class MainActivity : AppCompatActivity() {
             BiometricGate.setEnabled(this, checked)
             toast(if (checked) "已开启指纹登录与保险箱解锁" else "已关闭指纹登录与保险箱解锁")
         }
+        // 分组折叠:高级管理默认收起,点击标题行展开/收起(切换容器可见性 + 文案 + 箭头)
+        val advHeader = findViewById<View>(R.id.rowAdvancedHeader)
+        val advGroup = findViewById<View>(R.id.advancedGroup)
+        val advToggle = findViewById<TextView>(R.id.advancedToggle)
+        val advArrow = findViewById<ImageView>(R.id.advancedArrow)
+        advHeader.setOnClickListener {
+            val expand = advGroup.visibility != View.VISIBLE
+            advGroup.visibility = if (expand) View.VISIBLE else View.GONE
+            advToggle.text = if (expand) "收起" else "展开"
+            advArrow.rotation = if (expand) 90f else 0f
+        }
     }
 
     /** 服务端 /api/audit 仅管理员可用:口令模式视为管理员;多用户模式需 sessionRole==admin。 */
@@ -2257,6 +2268,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnUsers).visibility = adminVisible
         findViewById<View>(R.id.btnMaintenance).visibility = adminVisible
         findViewById<View>(R.id.btnLibAdmin).visibility = adminVisible
+        // 高级分组:权限导致高级项全部不可见时,整组标题一并隐藏;否则保持可用
+        val advIds = intArrayOf(
+            R.id.btnAudit, R.id.btnSessions, R.id.btnUsers, R.id.btnWol,
+            R.id.btnMaintenance, R.id.btnLibAdmin, R.id.btnAddLib
+        )
+        val anyAdvanced = advIds.any { findViewById<View>(it).visibility == View.VISIBLE }
+        findViewById<View>(R.id.rowAdvancedHeader).visibility =
+            if (anyAdvanced) View.VISIBLE else View.GONE
     }
 
     // ---------- 发现 / 手动连接 ----------

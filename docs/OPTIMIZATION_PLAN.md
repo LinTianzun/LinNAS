@@ -341,7 +341,7 @@ Web UI 目前无 CSP、`X-Frame-Options`、`Referrer-Policy`。加 CSP 时注意
 | OPT-24 APK 体积 | ✅ 已完成（2026-11-29） | `isShrinkResources=true`（R8 已开）；`assembleRelease` BUILD SUCCESSFUL，release APK ≈4.56 MB |
 | OPT-22 Android 传输/离线单测 | 🚧 部分完成（2026-11-29） | 离线下载协议层已有 `OfflineDownloadProtocolTest`（6 例）；`TransferService` / `OfflineDownloader` 状态机的 JVM 测试需 Robolectric 或设备，未纳入本轮 |
 | OPT-02 媒体库虚拟化 | 🚧 部分完成（2026-11-28） | `renderMediaGrid` 改 `DocumentFragment` 批量插入（分组/非分组都一次性挂载，降低逐节点布局抖动）；真正虚拟列表（只渲染可视区）待做 |
-| OPT-13 app.js / OPT-14 MainActivity 拆分 | ⏳ 待开始（Sprint 3） | OPT-13 拆 `app.js`（零依赖拼接或 esbuild 待定）；OPT-14 拆 `MainActivity.kt`（渐进） |
+| OPT-13 app.js / OPT-14 MainActivity 拆分 | ⏳ 待开始（Sprint 3） | OPT-13 拆 `app.js`（零依赖拼接或 esbuild 待定）；OPT-14 拆 `MainActivity.kt`（渐进）。注：2026-11-29 已顺带将设置页按语义分组重排（activity_main.xml + setupSettings/bindSettings），但未做文件级拆分 |
 
 验证：全部批次 `go build ./...`、`go vet ./...`、`go test ./...` 均通过；新增测试 `server/thumbs_test.go`、`server/ui_static_test.go`、`server/content_fts_test.go`、`server/health_test.go` 及正文搜索基准 `server/content_bench_test.go`。
 

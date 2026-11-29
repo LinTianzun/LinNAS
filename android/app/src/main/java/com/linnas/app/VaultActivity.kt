@@ -18,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.linnas.app.backup.BackupConfig
 import coil.load
+import coil.request.CachePolicy
 import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -351,8 +352,14 @@ class VaultActivity : AppCompatActivity() {
                 // 图片/视频显示解密后的缩略图(服务端 /api/vault/thumb,仅内存缓存、不落明文);
                 // 生成失败(如视频无关键帧)则回退到类型图标。
                 if (!e.isDir && (ext in FileListAdapter.IMAGE || ext in FileListAdapter.VIDEO)) {
+                    // 先乐观显示缩略图占位(图标隐藏),加载成功即显示;失败再回退图标。
+                    icon.visibility = View.GONE
+                    thumb.visibility = View.VISIBLE
                     thumb.load(client.vaultThumbUrl(token, rel)) {
                         crossfade(true)
+                        // 保险箱缩略图是解密后的明文:显式禁用磁盘缓存,只在内存使用。
+                        diskCachePolicy(CachePolicy.DISABLED)
+                        memoryCachePolicy(CachePolicy.ENABLED)
                         listener(object : ImageRequest.Listener {
                             override fun onSuccess(request: ImageRequest, result: SuccessResult) {
                                 icon.visibility = View.GONE
@@ -360,6 +367,7 @@ class VaultActivity : AppCompatActivity() {
                             }
 
                             override fun onError(request: ImageRequest, result: ErrorResult) {
+                                Log.w(TAG, "保险箱缩略图加载失败 path=$rel: ${result.throwable.message}")
                                 thumb.visibility = View.GONE
                                 icon.visibility = View.VISIBLE
                             }
