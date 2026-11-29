@@ -26,7 +26,7 @@
 
 ## 最近改动
 
-- 2026-11-29 Android（未发布）**OPT-14 第一步：拆 MainActivity.kt 传输中心**：新增 `MainActivityTransfers.kt`（388 行，16 个 `internal fun MainActivity.*` 扩展函数），`MainActivity.kt` 2611→2242 行；仅把被搬移函数引用到的 14 个成员放宽为 `internal`，逻辑零变更；`:app:testDebugUnitTest` 15/15、`:app:assembleDebug` BUILD SUCCESSFUL。
+- 2026-11-29 Android（未发布）**OPT-14 第二步：拆媒体区**：新增 `MainActivityMedia.kt`（133 行，6 个 `internal fun MainActivity.*` 扩展函数：loadMedia/renderMediaFolder/mediaFolderFiles/onMediaOpenFolder/mediaFolderBack/onMediaOpen），`MainActivity.kt` 2242→2117 行；纯搬移、仅把被引用成员放宽为 `internal`，单测 15/15、assembleDebug 通过。（第一步「传输中心」→`MainActivityTransfers.kt` 已在上一提交，累计 2611→2117 行）
 
 - 2026-11-29 服务端 **1.9.3**：**媒体库渲染优化（OPT-02）**——非分组媒体网格改为分批渲染（`renderMediaListChunked`，每帧≤80 项，`mediaRenderToken` 防旧循环，替换原一次性全量 `append`），并对条目>200 时给卡片加 `content-visibility:auto` + 实测 `--media-card-h` 的 `contain-intrinsic-size`，让屏幕外卡片跳过布局/绘制；分组模式与小库保持原样。`server/ui/src/11-media-search-devices.js`、`server/ui/dist/style.css`。Playwright 实测（视频 80 项 / 图片 712 项，`virt` 生效、console 0 错误）；`node --check`、`go build/vet/test` 通过。版本 1.9.2→**1.9.3**，已替换重启本机 52700。
 

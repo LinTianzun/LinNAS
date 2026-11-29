@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
-    private val client = LinNasClient()
+    internal val client = LinNasClient()
 
     /** 扫电脑上的配对二维码,免手输地址。*/
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
@@ -77,12 +77,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var fileAdapter: FileListAdapter
-    private lateinit var mediaAdapter: MediaGridAdapter
-    private lateinit var mediaFolderAdapter: MediaFolderAdapter
-    private var mediaMode = "flat"          // flat=全部平铺 / folder=文件夹浏览
-    private var mediaFolderPath = ""        // 文件夹模式当前目录
-    private val mediaFolderStack = mutableListOf<String>()
-    private var mediaFolderEntries: List<Entry> = emptyList()  // 文件夹模式的数据源(当前类型的全部媒体)
+    internal lateinit var mediaAdapter: MediaGridAdapter
+    internal lateinit var mediaFolderAdapter: MediaFolderAdapter
+    internal var mediaMode = "flat"          // flat=全部平铺 / folder=文件夹浏览
+    internal var mediaFolderPath = ""        // 文件夹模式当前目录
+    internal val mediaFolderStack = mutableListOf<String>()
+    internal var mediaFolderEntries: List<Entry> = emptyList()  // 文件夹模式的数据源(当前类型的全部媒体)
 
     private var libs: List<Library> = emptyList()
     internal var curPath: String = ""                    // "" = 存储库根
@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = R.id.tab_files
     private var serverVersion = ""
     private var mediaType = "video"
-    private var mediaAll: List<Entry> = emptyList()   // P2:媒体页当前列表(播放列表来源)
+    internal var mediaAll: List<Entry> = emptyList()   // P2:媒体页当前列表(播放列表来源)
 
     // 视图
     private lateinit var connDot: View
@@ -116,8 +116,8 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var downloadEmpty: View
     private lateinit var searchInput: TextInputEditText
     private lateinit var mediaGrid: RecyclerView
-    private lateinit var mediaEmpty: View
-    private lateinit var mediaPath: TextView
+    internal lateinit var mediaEmpty: View
+    internal lateinit var mediaPath: TextView
     private lateinit var swBackup: MaterialSwitch
     private lateinit var swWifi: MaterialSwitch
     private lateinit var etBackupDir: TextInputEditText
@@ -899,7 +899,7 @@ class MainActivity : AppCompatActivity() {
     private fun jsonEscape(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
 
     /** P1:用服务端 /api/subtitle 找同目录字幕(优先中文),返回可播放的 VTT 地址。 */
-    private fun findSubtitle(vpath: String): String? {
+    internal fun findSubtitle(vpath: String): String? {
         val tracks = try {
             client.subtitles(vpath)
         } catch (_: Exception) {
@@ -1185,131 +1185,6 @@ class MainActivity : AppCompatActivity() {
         }
         sheet.tonal("取消") { sheet.dismiss() }
         sheet.show()
-    }
-
-    // ---------- 媒体 ----------
-
-    private fun loadMedia(type: String) {
-        mediaEmpty.visibility = View.GONE
-        lifecycleScope.launch {
-            val all = mutableListOf<Entry>()
-            var off = 0
-            try {
-                while (all.size < 1000) {
-                    val page = withContext(Dispatchers.IO) { client.media(type, off, 100) }
-                    if (page.isEmpty()) break
-                    all += page; off += page.size
-                    if (page.size < 100) break
-                }
-            } catch (_: Exception) { }
-            withContext(Dispatchers.Main) {
-                mediaAll = all   // P2:播放列表来源
-                mediaFolderEntries = all
-                if (mediaMode == "flat") {
-                    // 全部模式:平铺展示,所有媒体一屏可见
-                    mediaAdapter.submit(all)
-                } else {
-                    renderMediaFolder()
-                }
-                mediaEmpty.visibility = if (all.isEmpty()) View.VISIBLE else View.GONE
-            }
-        }
-    }
-
-    /**
-     * v1.8.0 文件夹模式:像文件页一样按目录浏览媒体。
-     * 服务端 /api/media 只返回文件,目录树由 vpath 推导:
-     * 当前目录的下一层目录 = 父路径命中当前前缀且再无更深层级的那些目录。
-     */
-    private fun renderMediaFolder() {
-        val cur = mediaFolderPath
-        mediaPath.text = if (cur.isEmpty()) "全部媒体(根)" else cur
-        val prefix = if (cur.isEmpty()) "/" else "$cur/"
-        val childDirs = LinkedHashSet<String>()
-        val childFiles = mutableListOf<Entry>()
-        for (e in mediaFolderEntries) {
-            val vp = e.vpath ?: continue
-            if (!vp.startsWith(prefix)) continue
-            val rest = vp.substring(prefix.length)
-            val slash = rest.indexOf('/')
-            if (slash < 0) {
-                childFiles += e
-            } else {
-                childDirs += prefix + rest.substring(0, slash)
-            }
-        }
-        val dirs = childDirs.map { p ->
-            Entry(p.substringAfterLast('/'), true, 0L, 0L, p)
-        }
-        mediaFolderAdapter.submit(dirs + childFiles)
-        mediaEmpty.visibility = if (dirs.isEmpty() && childFiles.isEmpty()) View.VISIBLE else View.GONE
-    }
-
-    /** 文件夹模式:当前目录下的直属文件(与 renderMediaFolder 的列表口径一致)。 */
-    private fun mediaFolderFiles(): List<Entry> {
-        val cur = mediaFolderPath
-        val prefix = if (cur.isEmpty()) "/" else "$cur/"
-        return mediaFolderEntries.filter { e ->
-            val vp = e.vpath ?: return@filter false
-            vp.startsWith(prefix) && !vp.substring(prefix.length).contains('/')
-        }
-    }
-
-    /** 文件夹模式点目录:进入该目录。 */
-    private fun onMediaOpenFolder(e: Entry) {
-        val vp = e.vpath ?: return
-        mediaFolderStack.add(mediaFolderPath)
-        mediaFolderPath = vp
-        renderMediaFolder()
-    }
-
-    /** 文件夹模式返回上一级。 */
-    private fun mediaFolderBack(): Boolean {
-        if (mediaMode != "folder") return false
-        val parent = mediaFolderStack.removeLastOrNull() ?: ""
-        mediaFolderPath = parent
-        renderMediaFolder()
-        return true
-    }
-
-    private fun onMediaOpen(e: Entry) {
-        val vp = e.vpath ?: return
-        val ext = e.name.substringAfterLast('.', "").lowercase()
-        val transcode = setOf("avi", "rmvb", "rm", "flv", "wmv", "mpg", "mpeg", "vob", "asf", "ogv")
-        val (pl, idx) = playlistFor(vp)
-        when {
-            ext in transcode -> startPlayer(client.streamUrl(vp), e.name, vp, null, pl, idx)
-            ext in FileListAdapter.IMAGE -> {
-                // 用应用内图片浏览器打开:从媒体页列表筛出所有图片,支持左右滑动
-                val imgs = mediaAll.filter { en ->
-                    !en.isDir && en.name.substringAfterLast('.', "").lowercase() in FileListAdapter.IMAGE
-                }.let { if (it.isEmpty()) listOf(e) else it }
-                val vpaths = ArrayList<String>()
-                val names = ArrayList<String>()
-                val urls = ArrayList<String>()
-                var start = 0
-                imgs.forEachIndexed { i, en ->
-                    val ivp = en.vpath ?: ""
-                    vpaths.add(ivp)
-                    names.add(en.name)
-                    urls.add(client.rawUrl(ivp))
-                    if (ivp == vp) start = i
-                }
-                ImageActivity.start(
-                    ctx = this,
-                    vpaths = vpaths,
-                    names = names,
-                    urls = urls,
-                    startIndex = start,
-                )
-            }
-            else -> lifecycleScope.launch {
-                val local = OfflineStore.localFile(this@MainActivity, vp)
-                val sub = withContext(Dispatchers.IO) { findSubtitle(vp) }
-                val url = local?.let { "file://" + it.absolutePath } ?: client.rawUrl(vp)
-                startPlayer(url, e.name, vp, sub, pl, idx)
-            }
-        }
     }
 
     // ---------- 备份 ----------
