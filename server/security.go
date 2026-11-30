@@ -131,7 +131,7 @@ func newAuthStore(dataDir string, idleMinutes int) *authStore {
 		failsPath: filepath.Join(dataDir, "lockouts.json"),
 	}
 	if idleMinutes <= 0 {
-		idleMinutes = 30
+		idleMinutes = defaultIdleLockMinutes
 	}
 	a.idle = time.Duration(idleMinutes) * time.Minute
 	a.load()
@@ -592,6 +592,28 @@ func (a *authStore) Revoke(idPrefix string, caller *Session) (int, error) {
 	}
 	a.saveSessionsLocked()
 	return removed, nil
+}
+
+// RevokeByIP 吊销某个 IP 的全部会话(踢设备用);exceptHash 是调用方自己的会话 key,
+// 避免把自己也踢下线。返回被吊销的会话数。
+func (a *authStore) RevokeByIP(ip, exceptHash string) int {
+	if ip == "" {
+		return 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := 0
+	for key, s := range a.sessions {
+		if s.IP != ip || key == exceptHash {
+			continue
+		}
+		delete(a.sessions, key)
+		n++
+	}
+	if n > 0 {
+		a.saveSessionsLocked()
+	}
+	return n
 }
 
 func (a *authStore) IdleMinutes() int {

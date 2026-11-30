@@ -48,7 +48,17 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:layout_marginTop="@dimen/space_2"
-        android:gravity="end">
+        android:gravity="center_vertical|end">
+        <!-- 速度独立放在卡片左下角,不再拼在「上传中 42%」后面 -->
+        <TextView
+            android:id="@+id/tspeed"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="start|center_vertical"
+            android:textColor="?attr/lTextDim"
+            android:textSize="@dimen/text_caption"
+            android:visibility="gone" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/tmore"
             style="@style/Widget.Material3.Button.TextButton"

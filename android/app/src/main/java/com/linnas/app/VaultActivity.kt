@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.View
@@ -38,8 +37,11 @@ class VaultActivity : AppCompatActivity() {
     private var vaultPath: String = ""   // 当前所在子目录(相对保险箱根,""=根)
     /** 最近一次 loadList 的条目,供图片查看器构建同目录图片集合(不必再请求一次)。 */
     private var lastEntries: List<VaultEntry> = emptyList()
-    /** 本次进入页面是否用的是还剩 5 分钟免密窗口的会话 token(用于判断失败后要不要退回解锁)。 */
+    /** 本次进入页面是否用的是进程内会话 token(用于判断失败后要不要退回解锁)。 */
     private var resumedFromSession = false
+
+    /** 静默解锁成功后要继续的动作(上传/导入等),见 withVaultToken。 */
+    private var pendingTokenAction: ((String) -> Unit)? = null
 
     /**
      * 保险箱上传任务表(只在内存里)。
@@ -106,15 +108,14 @@ class VaultActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnVaultBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnVaultLock).setOnClickListener { lockNow() }
         findViewById<View>(R.id.btnVaultUnlock).setOnClickListener { promptUnlock() }
+        // 上传 / 导入不再要求页面已解锁:有保存的密码就静默解锁,没有才弹密码框。
         findViewById<View>(R.id.btnVaultUpload).setOnClickListener {
-            if (vt == null) toast("请先解锁") else pickFile.launch("*/*")
+            withVaultToken { pickFile.launch("*/*") }
         }
         findViewById<View>(R.id.btnVaultImport).setOnClickListener {
-            if (vt == null) { toast("请先解锁"); return@setOnClickListener }
-            pickLibraryFile { vp -> importPath(vp) }
+            withVaultToken { pickLibraryFile { vp -> importPath(vp) } }
         }
         findViewById<View>(R.id.btnVaultExport).setOnClickListener {
-            if (vt == null) { toast("请先解锁"); return@setOnClickListener }
             toast("在文件右侧「⋯」菜单里选择「导出到…」")
         }
         findViewById<View>(R.id.btnVaultMkdir).setOnClickListener {
@@ -296,6 +297,36 @@ class VaultActivity : AppCompatActivity() {
         loadList()
     }
 
+    /**
+     * 保险箱操作(导入 / 上传)不因「当前是否解锁」被挡住:
+     * 已解锁直接用;有保存的密码就静默解锁;都没有才弹密码框,成功后继续原动作。
+     */
+    private fun withVaultToken(action: (String) -> Unit) {
+        val cur = vt
+        if (!cur.isNullOrBlank()) { action(cur); return }
+        val saved = BiometricGate.loadSecret(this, vaultPwKey())
+        if (saved.isNullOrBlank()) {
+            pendingTokenAction = action
+            promptUnlock()
+            return
+        }
+        lifecycleScope.launch {
+            val tok = try {
+                withContext(Dispatchers.IO) { client.vaultUnlock(saved) }
+            } catch (_: Exception) { "" }
+            if (tok.isNotBlank()) {
+                vt = tok
+                VaultSession.unlock(this@VaultActivity, tok)
+                showUnlocked()
+                loadList()
+                action(tok)
+            } else {
+                pendingTokenAction = action
+                promptUnlock()
+            }
+        }
+    }
+
     private fun promptSetup() {
         val sheet = Sheet(this, "创建保险箱", "设置一个至少 4 位的密码。忘记密码将无法恢复保险箱里的文件。")
         sheet.input("密码", inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
@@ -400,6 +431,8 @@ class VaultActivity : AppCompatActivity() {
                 hint.text = if (viaBio) "已通过生物识别解锁 · 文件在服务端加密存储" else "已解锁 · 文件在服务端加密存储"
                 showUnlocked()
                 loadList()
+                // 若是静默解锁失败后回退到密码框的,解锁成功后继续原动作(上传/导入)。
+                pendingTokenAction?.let { act -> pendingTokenAction = null; act(tok) }
             } catch (e: Exception) {
                 onError(if (viaBio) "指纹解锁失败: ${e.message}" else "解锁失败: ${e.message}")
             }
@@ -659,7 +692,7 @@ class VaultActivity : AppCompatActivity() {
 
     private fun confirmDelete(e: VaultEntry, rel: String) {
         val token = vt ?: return
-        val sheet = Sheet(this, "删除", "从保险箱删除「${e.name}」?")
+        val sheet = Sheet(this, "删除", "从保险箱删除「${e.name}」?保险箱内容直接永久删除,不会进入回收站。")
         sheet.danger("删除") {
             sheet.dismiss()
             lifecycleScope.launch {
@@ -825,51 +858,31 @@ class VaultActivity : AppCompatActivity() {
 }
 
 /**
- * 进程内保险箱解锁会话:让「退出保险箱页面」不丢失解锁状态,只在
- * 免密时限(5 分钟)耗尽或整个 App 退到后台超时后才重新要求解锁。
+ * 进程内保险箱解锁会话:让「退出保险箱页面」不丢失解锁状态。
  *
- * 为什么放在内存里而不是持久化:保险箱 token 是访问加密目录的凭据,
- * 只应存在于当前进程;进程被杀即失效,避免把凭据长期留在磁盘上。
+ * 服务端会话现在有效期 24 小时且带滑动续期(每次访问都顺延),所以客户端
+ * 不再自己设 5 分钟超时——否则明明服务端还认,客户端却逼用户重新输密码。
+ * token 只放在内存里:进程被杀即失效,避免把解锁凭据长期留在磁盘上。
  */
 object VaultSession {
-    /** 免密时限:解锁后 5 分钟内再次进入保险箱不再要密码;后台超过此时长也重新要。 */
-    private const val TIMEOUT_MS = 5 * 60 * 1000L
-
-    private var unlockedAt = 0L          // 最近一次成功解锁的时刻(elapsedRealtime)
-    private var backgroundAt = 0L        // 最近一次整个 App 退到后台的时刻
     private var token: String? = null    // 服务端保险箱 token,退出页面时保留
 
-    /** 是否仍在免密窗口内。用 elapsedRealtime,不受用户改系统时间影响。 */
-    fun isUnlocked(): Boolean =
-        unlockedAt > 0L && SystemClock.elapsedRealtime() - unlockedAt < TIMEOUT_MS
+    fun isUnlocked(): Boolean = !token.isNullOrBlank()
 
-    /** 记录解锁时刻并保存 token;上下文参数预留给以后做跨进程持久化,当前只用内存。 */
+    /** 记录 token;上下文参数预留给以后做跨进程持久化,当前只用内存。 */
     fun unlock(ctx: Context, tok: String? = null) {
-        unlockedAt = SystemClock.elapsedRealtime()
-        backgroundAt = 0L
         token = tok ?: token
     }
 
-    /** 免密窗口内返回 token,否则 null。 */
-    fun token(): String? = if (isUnlocked()) token else null
+    fun token(): String? = token
 
-    /** 立即失效(手动锁定、改密码、会话被服务端拒绝时调用)。 */
+    /** 立即失效(手动锁定、改密码、升级、会话被服务端拒绝时调用)。 */
     fun lock() {
-        unlockedAt = 0L
-        backgroundAt = 0L
         token = null
     }
 
-    /** 整个 App 退到后台:记录时刻,供回前台时判断后台时长。 */
-    fun onAppBackground() {
-        backgroundAt = SystemClock.elapsedRealtime()
-    }
-
-    /** 回到前台:后台时长达到免密时限就上锁,否则保持解锁。 */
-    fun onAppForeground() {
-        if (backgroundAt > 0L && SystemClock.elapsedRealtime() - backgroundAt >= TIMEOUT_MS) {
-            lock()
-        }
-        backgroundAt = 0L
-    }
+    /** 兼容旧调用:App 退到后台不再自动上锁(服务端 24h 滑动会话足够)。 */
+    fun onAppBackground() {}
+    /** 兼容旧调用:App 回前台不再自动上锁。 */
+    fun onAppForeground() {}
 }

@@ -33,6 +33,7 @@ object LinNasHttp {
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
+            .addInterceptor(deviceIdentityInterceptor())
             .addInterceptor { chain ->
                 val request = chain.request()
                 val response = chain.proceed(request)

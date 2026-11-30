@@ -210,37 +210,31 @@ internal fun MainActivity.renderUploads() {
             uploadViews[t.name] = it
             transferList.addView(it)
         }
-        val pct = progressPercent(t.sent, t.size)
-        val bps = uploadSpeeds.getOrPut(t.name) { SpeedMeter() }
-            .update(System.currentTimeMillis(), t.sent)
-        v.findViewById<TextView>(R.id.tname).text = t.name
-        v.findViewById<TextView>(R.id.tstate).text = when {
-            t.state == UploadService.ST_DONE -> "已完成"
-            t.state == UploadService.ST_CANCELLED -> "已取消"
-            t.state.startsWith("失败") -> t.state
-            else -> "${t.state} $pct%" + if (bps > 0) " · ${SpeedMeter.format(bps)}" else ""
-        }
+        // 状态→文案/进度/按钮 的计算交给纯函数装配(可单测),视图只渲染模型
+        val row = com.linnas.app.transfer.UploadRows.build(
+            t.name, t.state, t.sent, t.size,
+            uploadSpeeds.getOrPut(t.name) { SpeedMeter() },
+            System.currentTimeMillis(),
+        )
+        v.findViewById<TextView>(R.id.tname).text = row.name
+        v.findViewById<TextView>(R.id.tstate).text = row.stateText
+        val speed = v.findViewById<TextView>(R.id.tspeed)
+        speed.text = row.speedText
+        speed.visibility = if (row.speedText.isBlank()) View.GONE else View.VISIBLE
         val bar = v.findViewById<LinearProgressIndicator>(R.id.tprog)
         bar.max = 100
         // 完成后满格进度条会让人以为还在上传 —— 直接隐藏
-        val target = if (t.state == UploadService.ST_DONE) 100 else pct
-        bar.visibility = if (t.state == UploadService.ST_DONE) View.GONE else View.VISIBLE
+        val target = row.pct
+        bar.visibility = if (row.showBar) View.VISIBLE else View.GONE
         // 用 tag 记住上次设置的百分比再比较:bar.progress 是异步动画值,
         // setProgressCompat 刚调用完立刻读,可能还没到位,靠它判断会误判导致动画重播。
         if (v.tag != target) {
             v.tag = target
             bar.setProgressCompat(target, true)
         }
-        val actionable = t.state != UploadService.ST_DONE
         val btn = v.findViewById<com.google.android.material.button.MaterialButton>(R.id.tact)
-        btn.visibility = if (actionable) View.VISIBLE else View.GONE
-        btn.text = when {
-            t.state == UploadService.ST_RUNNING -> "暂停"
-            t.state == UploadService.ST_QUEUED -> "暂停"
-            t.state == UploadService.ST_PAUSED -> "继续"
-            t.state.startsWith("失败") -> "重试"
-            else -> "取消"
-        }
+        btn.visibility = if (row.showAction) View.VISIBLE else View.GONE
+        btn.text = row.actionLabel
         btn.setOnClickListener {
             when {
                 t.state == UploadService.ST_RUNNING || t.state == UploadService.ST_QUEUED ->
@@ -252,7 +246,7 @@ internal fun MainActivity.renderUploads() {
             refreshTransfers()
         }
         val clear = v.findViewById<com.google.android.material.button.MaterialButton>(R.id.tclear)
-        clear.visibility = if (actionable) View.GONE else View.VISIBLE
+        clear.visibility = if (row.showAction) View.GONE else View.VISIBLE
         clear.setOnClickListener {
             UploadService.progress.remove(t.name)
             uploadSpeeds.remove(t.name)
@@ -283,14 +277,18 @@ internal fun MainActivity.renderOffline() {
         val pct = o.percent
         v.findViewById<TextView>(R.id.tname).text = o.name
         v.findViewById<TextView>(R.id.tstate).text = when (o.status) {
-            OfflineStore.ST_DOWNLOADING ->
-                "缓存中 $pct%" + if (o.speedBps > 0) " · ${SpeedMeter.format(o.speedBps)}" else ""
+            OfflineStore.ST_DOWNLOADING -> "缓存中 $pct%"
             OfflineStore.ST_PAUSED -> "已暂停 $pct%"
             OfflineStore.ST_DONE -> if (o.savedUri.isNotBlank())
                 "已缓存 · 已保存到「${UiPrefs.downloadTreeName(this).ifBlank { "下载目录" }}」"
             else "已缓存 · 仅本应用可播"
             else -> "失败: ${o.msg}"
         }
+        val ospeed = v.findViewById<TextView>(R.id.tspeed)
+        val offSpeed = if (o.status == OfflineStore.ST_DOWNLOADING && o.speedBps > 0)
+            SpeedMeter.format(o.speedBps) else ""
+        ospeed.text = offSpeed
+        ospeed.visibility = if (offSpeed.isBlank()) View.GONE else View.VISIBLE
         val bar = v.findViewById<LinearProgressIndicator>(R.id.tprog)
         bar.max = 100
         // 完成后满格进度条会让人以为还在下载 —— 直接隐藏
@@ -355,11 +353,17 @@ internal fun MainActivity.renderDownloads() {
             ) + " · " + d.fileName
             TransferStore.ST_FAILED -> "失败:${d.error}"
             TransferStore.ST_CANCELLED -> "已取消"
-            TransferStore.ST_PAUSED -> "已暂停 ${d.percent}%"
+            TransferStore.ST_PAUSED -> "已暂停 ${d.percent}%" + bytesDetail(d.done, d.total)
             TransferStore.ST_QUEUED -> "排队中"
-            else -> "${d.percent}%" + if (d.speedBps > 0) " · ${SpeedMeter.format(d.speedBps)}" else ""
+            else -> "${d.percent}%" + bytesDetail(d.done, d.total)
         }
         v.findViewById<TextView>(R.id.tstate).text = stateText
+        val dspeed = v.findViewById<TextView>(R.id.tspeed)
+        val dlSpeed = if (d.state != TransferStore.ST_DONE && d.state != TransferStore.ST_PAUSED &&
+            d.state != TransferStore.ST_QUEUED && d.speedBps > 0
+        ) SpeedMeter.format(d.speedBps) else ""
+        dspeed.text = dlSpeed
+        dspeed.visibility = if (dlSpeed.isBlank()) View.GONE else View.VISIBLE
         val bar = v.findViewById<LinearProgressIndicator>(R.id.tprog)
         bar.max = 100
         val pct = if (d.total > 0 && d.state != TransferStore.ST_DONE) d.percent else 100
@@ -403,6 +407,12 @@ internal fun MainActivity.renderDownloads() {
         downloadList.addView(v)
     }
 }
+
+/**
+ * 详细进度后缀:` · 5.0 MB / 100.0 MB`(总大小未知时为空)。
+ */
+private fun MainActivity.bytesDetail(done: Long, total: Long): String =
+    if (total > 0) " · ${TransferFormat.size(done)} / ${TransferFormat.size(total)}" else ""
 
 /**
  * 删除传输记录对应的本地文件。

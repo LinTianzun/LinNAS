@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import com.linnas.app.SpeedMeter
 import com.linnas.app.TransferStore
 import com.linnas.app.UiPrefs
+import com.linnas.app.deviceIdentityInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,8 @@ object TransferHttp {
             maxRequests = 4
             maxRequestsPerHost = 4
         })
+        // 下载 / 导入等旁路请求也携带设备身份,避免设备管理里多出「未知设备」。
+        .addInterceptor(deviceIdentityInterceptor())
         .build()
 }
 

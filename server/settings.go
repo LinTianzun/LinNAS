@@ -75,8 +75,8 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		if m < 1 {
 			m = 1
 		}
-		if m > 1440 {
-			m = 1440
+		if m > 10080 {
+			m = 10080
 		}
 		s.cfg.IdleLockMinutes = m
 		s.auth.idle = time.Duration(m) * time.Minute

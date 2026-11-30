@@ -41,8 +41,13 @@ data class UploadCompleteResp(
 
 /** 已连接设备(/api/devices)。 */
 data class Device(
+    val id: String,
     val ip: String,
     val ua: String,
+    val name: String = "",
+    val alias: String = "",
+    val blocked: Boolean = false,
+    val online: Boolean = false,
     val first: Long,
     val last: Long,
     val count: Int,

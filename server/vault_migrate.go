@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,7 +61,15 @@ func (s *Server) scanVaultMigration(mk []byte) (vaultMigration, error) {
 		if ierr != nil {
 			return nil
 		}
-		if isEncryptedContainer(p) {
+		encrypted := isEncryptedContainer(p)
+		// 名字带 .lvault 但 magic 对不上的,是旧版导入/加密被中断留下的截断容器:
+		// 头部(含包裹密钥)要到最后才回填,残片永远无法解密。绝不能把它当明文
+		// 再加密一遍——那只会得到一个"合法但全是垃圾"的容器,还会删掉唯一残片。
+		if strings.HasSuffix(strings.ToLower(name), vaultExt) && !encrypted {
+			log.Printf("保险箱:跳过无法识别的截断容器 %s(旧版中断残留,请手动确认后删除)", p)
+			return nil
+		}
+		if encrypted {
 			h, herr := vaultContainerHeader(p)
 			if herr != nil {
 				return nil

@@ -36,7 +36,7 @@ func newOverviewTestServer(t *testing.T) (*Server, *Index) {
 		index:   ix,
 		audit:   newAuditLog(root),
 		shares:  newShareStore(root),
-		devices: newDeviceRegistry(),
+		devices: newDeviceRegistry(t.TempDir()),
 		alerts:  newAlertStore(root),
 	}
 	return s, ix

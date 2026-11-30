@@ -7,8 +7,11 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
 import com.linnas.app.backup.BackupConfig
 import com.linnas.app.backup.PhotoBackupScheduler
+import com.linnas.app.upload.UploadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -266,22 +269,93 @@ internal fun MainActivity.showDevices() {
         try {
             val list = withContext(Dispatchers.IO) { client.devices() }
             val myIp = withContext(Dispatchers.IO) { localIpv4() }
-            val sheet = Sheet(activity, "已连接设备", "共 ${list.size} 台")
+            val online = list.count { it.online }
+            val blocked = list.count { it.blocked }
+            val sheet = Sheet(activity, "已连接设备", "共 ${list.size} 台 · 在线 $online 台 · 已禁止 $blocked 台")
             if (list.isEmpty()) sheet.text("暂无设备记录")
             for (d in list) {
                 val isMe = !myIp.isNullOrBlank() && d.ip == myIp
-                val value = (if (isMe) "本机 · " else "") + "最近活跃 " + fmtLastSeen(d.last) + " · ${d.count} 次"
-                // v1.8.5:按平台换图标,副标题前缀标明平台,方便一眼区分手机与电脑。
-                // UA 为空时只显示平台,避免出现孤零零的「平台 · 」尾巴。
+                val label = d.alias.ifBlank { d.name }.ifBlank { d.ip } + if (isMe) "(本机)" else ""
+                // 在线设备显示绿点「● 在线」,禁止的显示「已禁止」,否则显示最近活跃。
+                val status = when {
+                    d.blocked -> "已禁止"
+                    d.online -> "● 在线"
+                    else -> "最近活跃 " + fmtLastSeen(d.last)
+                }
                 val (icon, platform) = devicePlatform(d.ua)
-                val subtitle = if (d.ua.isBlank()) platform else platform + " · " + d.ua.take(60)
-                sheet.row(icon, d.ip, subtitle = subtitle, value = value)
+                val subtitle = buildString {
+                    append(platform)
+                    if (d.ip.isNotBlank()) append(" · ").append(d.ip)
+                    if (d.ua.isNotBlank()) append(" · ").append(d.ua.take(40))
+                }
+                // 管理员点设备行进入详情:可改别名/禁止/踢下线;普通用户仅查看。
+                sheet.row(icon, label, subtitle = subtitle, value = status,
+                    destructive = d.blocked) {
+                    showDeviceDetail(d)
+                }
             }
             if (list.isNotEmpty()) sheet.danger("清空记录") { confirmClearDevices(sheet) }
             sheet.tonal("关闭") { sheet.dismiss() }
             sheet.show()
         } catch (e: Exception) { toast("读取失败: ${e.message}") }
     }
+}
+
+/** 单台设备详情:管理员可改别名、禁止访问、踢下线。 */
+private fun MainActivity.showDeviceDetail(d: com.linnas.app.Device) {
+    val detail = Sheet(this, d.alias.ifBlank { d.name }.ifBlank { d.ip })
+    detail.keyValue("IP", d.ip.ifBlank { "-" })
+    detail.keyValue("客户端", d.ua.ifBlank { "未知" })
+    detail.keyValue("首次访问", fmtLastSeen(d.first))
+    detail.keyValue("最近活跃", fmtLastSeen(d.last))
+    detail.keyValue("访问次数", d.count.toString())
+    if (d.blocked) detail.keyValue("状态", "已禁止访问")
+    if (canAdmin()) {
+        detail.input("设备别名(留空清除)", d.alias)
+        detail.primary("保存别名") {
+            val alias = detail.value()
+            val blocked = d.blocked
+            detail.dismiss()
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { client.updateDevice(d.id, alias, blocked) }
+                    toast("别名已保存"); showDevices()
+                } catch (e: Exception) { toast("失败: ${e.message}") }
+            }
+        }
+        detail.tonal(if (d.blocked) "解除禁止" else "禁止访问") {
+            detail.dismiss()
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { client.updateDevice(d.id, d.alias, !d.blocked) }
+                    toast(if (d.blocked) "已解除禁止" else "已禁止访问"); showDevices()
+                } catch (e: Exception) { toast("失败: ${e.message}") }
+            }
+        }
+        if (d.id.isNotBlank()) {
+            detail.danger("踢下线") {
+                detail.dismiss()
+                confirmKickDevice(d)
+            }
+        }
+    }
+    detail.tonal("关闭") { detail.dismiss() }
+    detail.show()
+}
+
+private fun MainActivity.confirmKickDevice(d: com.linnas.app.Device) {
+    val confirm = Sheet(this, "踢下线?", "将吊销该 IP 的全部登录会话,设备需重新登录")
+    confirm.danger("确认踢下线") {
+        confirm.dismiss()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { client.kickDevice(d.id) }
+                toast("已踢下线")
+            } catch (e: Exception) { toast("失败: ${e.message}") }
+        }
+    }
+    confirm.tonal("取消") { confirm.dismiss() }
+    confirm.show()
 }
 
 internal fun MainActivity.confirmClearDevices(sheet: Sheet) {
@@ -335,4 +409,47 @@ internal fun MainActivity.bindSettings() {
     val anyAdvanced = advIds.any { findViewById<View>(it).visibility == View.VISIBLE }
     findViewById<View>(R.id.rowAdvancedHeader).visibility =
         if (anyAdvanced) View.VISIBLE else View.GONE
+    bindUploadLimit()
+}
+
+/**
+ * 上传限速设置:默认关闭=不限速;开启后按 KB/s 限速,正在进行的任务立即生效。
+ * 速率由 UploadService 读取 Prefs(PREF_LIMIT_ON / PREF_LIMIT_KBPS),这里只负责 UI。
+ */
+internal fun MainActivity.bindUploadLimit() {
+    val swLimit = findViewById<MaterialSwitch>(R.id.swUploadLimit) ?: return
+    val limitWrap = findViewById<View>(R.id.uploadLimitWrap)
+    val etLimit = findViewById<TextInputEditText>(R.id.etUploadLimit)
+    val limitHint = findViewById<TextView>(R.id.uploadLimitHint)
+    fun renderLimitUi() {
+        val on = swLimit.isChecked
+        limitWrap.visibility = if (on) View.VISIBLE else View.GONE
+        limitHint.text = if (on) "已开启:多文件同时上传时共享该速率,立即生效" else "关闭时不限速"
+    }
+    swLimit.isChecked = Prefs.getBool(UploadService.PREF_LIMIT_ON, false)
+    val savedKbps = Prefs.get(UploadService.PREF_LIMIT_KBPS, "1024").toLongOrNull() ?: 1024
+    etLimit.setText(if (savedKbps > 0) savedKbps.toString() else "1024")
+    renderLimitUi()
+    // 用 OnCheckedChangeListener 会在下面 renderLimitUi 里 setChecked 时反复触发,
+    // 这里只在用户点击时响应,避免初始化阶段写 Prefs。
+    swLimit.setOnClickListener {
+        val checked = swLimit.isChecked
+        Prefs.setBool(UploadService.PREF_LIMIT_ON, checked)
+        if (checked && (etLimit.text?.toString()?.toLongOrNull() ?: 0L) <= 0) {
+            etLimit.setText("1024")
+        }
+        renderLimitUi()
+    }
+    findViewById<View>(R.id.btnSaveUploadLimit).setOnClickListener {
+        val kbps = etLimit.text?.toString()?.trim()?.toLongOrNull() ?: 0
+        if (kbps !in 1..1_048_576) {
+            toast("请输入 1–1048576 之间的 KB/s")
+            return@setOnClickListener
+        }
+        Prefs.set(UploadService.PREF_LIMIT_KBPS, kbps.toString())
+        Prefs.setBool(UploadService.PREF_LIMIT_ON, true)
+        swLimit.isChecked = true
+        renderLimitUi()
+        toast("已保存:$kbps KB/s(正在上传的任务立即生效)")
+    }
 }

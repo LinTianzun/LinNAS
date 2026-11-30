@@ -60,7 +60,7 @@ func NewServer(cfg *Config) *Server {
 		mux:            http.NewServeMux(),
 		uploads:        newUploadSessionStore(),
 		davLocks:       webdav.NewMemLS(),
-		devices:        newDeviceRegistry(),
+		devices:        newDeviceRegistry(cfg.DataDir),
 		auth:           newAuthStore(cfg.DataDir, cfg.IdleLockMinutes),
 		audit:          newAuditLog(cfg.DataDir),
 		shares:         newShareStore(cfg.DataDir),

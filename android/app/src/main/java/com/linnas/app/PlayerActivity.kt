@@ -372,13 +372,27 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         // 构建播放器(带 512MB 本地缓存)
+        // 播放/转码请求也带设备身份(UA + X-Device-Id),避免设备管理里多出一条无主设备。
+        val devHeaders = deviceHeaders()
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+            .setAllowCrossProtocolRedirects(true)
+            .setUserAgent(devHeaders["User-Agent"] ?: "LinNas-Android")
+            .setDefaultRequestProperties(
+                mapOf(
+                    "X-Device-Id" to (devHeaders["X-Device-Id"] ?: ""),
+                    "X-Device-Name" to (devHeaders["X-Device-Name"] ?: "Android"),
+                ),
+            )
         val p = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
                     CacheDataSource.Factory()
                         .setCache(VideoCacheStore.get(this))
-                        .setCacheKeyFactory { spec -> VideoCacheStore.keyOf(spec.uri.toString()) }                        .setUpstreamDataSourceFactory(
-                            DefaultDataSource.Factory(this, DefaultHttpDataSource.Factory())
+                        .setCacheKeyFactory { spec -> VideoCacheStore.keyOf(spec.uri.toString()) }
+                        .setUpstreamDataSourceFactory(
+                            DefaultDataSource.Factory(this, httpFactory)
                         )
                         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                 )

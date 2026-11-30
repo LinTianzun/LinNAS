@@ -148,6 +148,8 @@ func (s *Server) apiRoutes() []apiRoute {
 		// 设备管理
 		{Method: "GET", Pattern: "/api/devices", Handler: s.handleDevices, Role: roleAny},
 		{Method: "POST", Pattern: "/api/devices/clear", Handler: s.handleDevicesClear, Role: roleAdmin},
+		{Method: "POST", Pattern: "/api/devices/update", Handler: s.handleDevicesUpdate, Role: roleAdmin},
+		{Method: "POST", Pattern: "/api/devices/kick", Handler: s.handleDeviceKick, Role: roleAdmin},
 
 		// 安全:多用户 / 会话 / 操作日志 / 分享链接
 		{Method: "GET", Pattern: "/api/auth/status", Handler: s.handleAuthStatus, NoAuth: true, Role: roleAny},

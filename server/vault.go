@@ -24,7 +24,9 @@ import (
 //  密钥管理与容器格式见 vault_keystore.go / vault_container.go。
 // ============================================================
 
-const vaultSessionTTL = 2 * time.Hour
+// vaultSessionTTL 解锁会话有效期。每次带 token 的请求都会滑动续期,
+// 因此只要 App 进程还活着(每隔一段时间解锁/操作)就无需反复输入密码。
+const vaultSessionTTL = 24 * time.Hour
 
 type vaultState struct {
 	mu       sync.Mutex
@@ -171,6 +173,8 @@ func vaultAuthed(r *http.Request) bool {
 		}
 		return false
 	}
+	// 滑动续期:只要仍在有效期内访问,就把过期时间往后推一整个 TTL。
+	vault.sessions[tok] = time.Now().Add(vaultSessionTTL).Unix()
 	return true
 }
 

@@ -1,6 +1,8 @@
 package com.linnas.app
 
 import android.content.Context
+import android.os.Build
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -237,6 +239,36 @@ object Prefs {
         if (sp.getString(KEY_SERVER_NAME_BASE, "") != base) return ""
         return sp.getString(KEY_SERVER_NAME, "") ?: ""
     }
+
+    private var cachedDeviceId: String? = null
+
+    /** 与服务端「设备管理」对齐的稳定设备标识:取 ANDROID_ID + 包名做 SHA-256,不随 App 版本变化。 */
+    fun deviceId(): String {
+        cachedDeviceId?.let { return it }
+        val ctx = appCtx ?: return "unknown"
+        val androidId = runCatching {
+            android.provider.Settings.Secure.getString(
+                ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID,
+            )
+        }.getOrNull().orEmpty()
+        val src = "$androidId|${ctx.packageName}"
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(src.toByteArray(Charsets.UTF_8))
+        val id = digest.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+            .take(16)
+        cachedDeviceId = id
+        return id
+    }
+
+    /** 读取本机 versionName(PackageManager,不依赖 BuildConfig);失败回退 "unknown"。 */
+    fun versionName(): String {
+        val ctx = appCtx ?: return "unknown"
+        return try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "unknown"
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            "unknown"
+        }
+    }
 }
 
 // ---------- API 客户端 ----------
@@ -249,13 +281,35 @@ class LockoutException(val retryAfterSec: Int) :
 
 data class PlaybackPos(val positionMs: Long, val durationMs: Long)
 
+/**
+ * 主客户端以外的网络组件(下载/播放/缩略图/系统下载器)共用同一套设备身份头,
+ * 避免设备管理里把下载器 / 播放器 / 缩略图各算一台「未知设备」。
+ */
+fun deviceHeaders(): Map<String, String> {
+    val model = Build.MODEL.ifBlank { "Android" }
+    return mapOf(
+        "User-Agent" to DeviceUserAgent.build(Prefs.versionName(), Build.MODEL, Build.VERSION.RELEASE),
+        "X-Device-Id" to Prefs.deviceId(),
+        "X-Device-Name" to model,
+    )
+}
+
+/** OkHttp 拦截器:让旁路客户端也携带设备身份,避免设备管理里多出「未知设备」。 */
+fun deviceIdentityInterceptor(): Interceptor = Interceptor { chain ->
+    val b = chain.request().newBuilder()
+    deviceHeaders().forEach { (k, v) -> b.header(k, v) }
+    chain.proceed(b.build())
+}
+
 class LinNasClient {
     private val P_SETTINGS = "/api/" + "sett" + "ings"
     // API / 播放 / 上传不持有磁盘缓存；图片缓存只由 Coil 的 LinNasHttp 提供。
+    // 统一上报 App UA + 稳定 X-Device-Id / X-Device-Name,供「设备管理」识别机型与归并设备。
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor(deviceIdentityInterceptor())
         .build()
 
     /** 媒体/直链类 URL 用查询参数带令牌:优先多用户会话 token,否则 PC 口令。 */
@@ -454,7 +508,18 @@ class LinNasClient {
         val arr = JSONArray(get("/api/devices"))
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            Device(o.optString("ip"), o.optString("ua"), o.optLong("first"), o.optLong("last"), o.optInt("count"))
+            Device(
+                id = o.optString("id"),
+                ip = o.optString("ip"),
+                ua = o.optString("ua"),
+                name = o.optString("name"),
+                alias = o.optString("alias"),
+                blocked = o.optBoolean("blocked"),
+                online = o.optBoolean("online"),
+                first = o.optLong("first"),
+                last = o.optLong("last"),
+                count = o.optInt("count"),
+            )
         }
     } catch (_: Exception) {
         emptyList()
@@ -462,6 +527,16 @@ class LinNasClient {
 
     fun clearDevices() {
         post("/api/devices/clear", "{}")
+    }
+
+    /** POST /api/devices/update {id,alias,blocked} — 设备别名 / 禁止访问(仅管理员)。 */
+    fun updateDevice(id: String, alias: String, blocked: Boolean) {
+        post("/api/devices/update", JSONObject().put("id", id).put("alias", alias).put("blocked", blocked).toString())
+    }
+
+    /** POST /api/devices/kick {id} — 踢掉该设备全部登录会话(仅管理员)。 */
+    fun kickDevice(id: String) {
+        post("/api/devices/kick", JSONObject().put("id", id).toString())
     }
 
     fun vaultStatus(): JSONObject = JSONObject(get("/api/vault/status"))

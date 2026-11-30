@@ -101,6 +101,8 @@ func TestRoutePolicyManifest(t *testing.T) {
 		"GET /api/vault/transfers":          {user: true, viewer: true},
 		"GET /api/devices":                  {user: true, viewer: true},
 		"POST /api/devices/clear":           {user: false, viewer: false},
+		"POST /api/devices/update":          {user: false, viewer: false},
+		"POST /api/devices/kick":            {user: false, viewer: false},
 		"GET /api/auth/status":              {user: true, viewer: true},
 		"POST /api/auth/login":              {user: true, viewer: true},
 		"GET /api/setup/status":             {user: true, viewer: true},
