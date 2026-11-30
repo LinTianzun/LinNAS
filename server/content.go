@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/xml"
 	"io"
 	"log"
@@ -129,8 +130,15 @@ type contentIndexer struct {
 //  后台抽取队列
 // ============================================================
 
+// contentJobKey 是内容索引在 JobManager 中的单飞键(S3)。同一时刻只跑一次队列排空。
+const contentJobKey = "content"
+
+// contentJobKind 是内容索引在 JobManager 中的任务类别(持久化分组)。
+const contentJobKind = JobKind("content")
+
 // enqueueContentIndex 清理已消失文件的内容行,并把 (mtime,size) 有变化的支持类型
 // 文件增量入队。整个过程在索引扫描/对账之后由后台 hook 调用,本身立即返回。
+// S3:入队后若当前没有正在排空队列的任务,则启动一个 JobManager 任务(单飞键 contentJobKey)。
 func (s *Server) enqueueContentIndex() {
 	if s.index == nil || s.content == nil {
 		return
@@ -169,14 +177,20 @@ func (s *Server) enqueueContentIndex() {
 		ci.active = true
 	}
 	ci.mu.Unlock()
-	if start {
-		go s.contentProcessQueue()
+	if start && s.jobs != nil {
+		// S3:通过 JobManager 启动队列排空任务(单飞键 contentJobKey + context 取消)。
+		_, _ = s.jobs.Start(context.Background(), contentJobKind, contentJobKey, func(ctx context.Context, h *JobHandle) error {
+			s.contentDrain(ctx, h)
+			return nil
+		})
 	}
 }
 
-// contentProcessQueue 持续消费队列,每批用 contentWorkers 个 goroutine 并行抽取。
-func (s *Server) contentProcessQueue() {
+// contentDrain 是 JobManager 任务主体:持续消费队列直到排空,每批用 contentWorkers 个
+// worker 并行抽取。可被 ctx 取消;进度经 h.SetProgress 上报。
+func (s *Server) contentDrain(ctx context.Context, h *JobHandle) {
 	ci := s.content
+	processed := 0
 	for {
 		ci.mu.Lock()
 		if len(ci.queue) == 0 {
@@ -193,12 +207,23 @@ func (s *Server) contentProcessQueue() {
 		cancel := ci.ensureCancelLocked()
 		ci.mu.Unlock()
 
-		s.contentRunBatch(batch, cancel)
+		processed += len(batch)
+		h.SetProgress(processed, processed, "")
+		s.contentRunBatch(ctx, batch, cancel, h)
+		if ctx.Err() != nil {
+			ci.mu.Lock()
+			ci.active = false
+			ci.queued = len(ci.queue)
+			ci.running = 0
+			ci.mu.Unlock()
+			s.saveContentStats()
+			return
+		}
 	}
 }
 
-// contentRunBatch 用固定数量的 worker 处理一批任务。可被取消通道中断。
-func (s *Server) contentRunBatch(jobs []contentJob, cancel chan struct{}) {
+// contentRunBatch 用固定数量的 worker 处理一批任务。可被 ctx 取消;进度经 h 上报。
+func (s *Server) contentRunBatch(ctx context.Context, jobs []contentJob, cancel chan struct{}, h *JobHandle) {
 	ci := s.content
 	ch := make(chan contentJob)
 	var wg sync.WaitGroup
@@ -243,6 +268,8 @@ func (s *Server) contentRunBatch(jobs []contentJob, cancel chan struct{}) {
 dispatch:
 	for _, j := range jobs {
 		select {
+		case <-ctx.Done():
+			break dispatch
 		case <-cancel:
 			break dispatch
 		case ch <- j:
@@ -393,6 +420,7 @@ func (ci *contentIndexer) ensureCancelLocked() chan struct{} {
 }
 
 // Cancel 请求取消正在进行的抽取(供停机/测试使用)。
+// S3:通过 JobManager 取消队列排空任务,同时关闭内部取消通道兜底。
 func (s *Server) CancelContentIndexing() {
 	if s.content == nil {
 		return
@@ -404,6 +432,9 @@ func (s *Server) CancelContentIndexing() {
 		ci.cancelClosed = true
 	}
 	ci.mu.Unlock()
+	if s.jobs != nil {
+		s.jobs.Cancel(contentJobKey)
+	}
 }
 
 // loadContentStats 首次使用时从 content_meta 恢复累计统计。

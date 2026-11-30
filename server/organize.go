@@ -12,6 +12,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -167,10 +168,10 @@ type organizeCandidate struct {
 }
 
 // organizeManager 保存自动整理的规则、单飞作业状态与作业历史。
+// S3:单飞与取消由 JobManager 承担,这里只保留状态与历史(兼容 /api/organize/*)。
 type organizeManager struct {
 	mu      sync.Mutex
 	st      organizeRunState
-	cancel  chan struct{}
 	dataDir string
 }
 
@@ -283,15 +284,24 @@ func (m *organizeManager) readJournal(jobID string) ([]organizeJournalLine, erro
 	return out, sc.Err()
 }
 
+// organizeJobKey 是整理作业在 JobManager 中的单飞键(S3)。同一时刻只跑一个整理/撤销作业。
+const organizeJobKey = "organize"
+
+// organizeJobKind 是整理作业在 JobManager 中的任务类别(持久化分组)。
+const organizeJobKind = JobKind("organize")
+
 // cancelled 报告当前作业是否收到取消请求。
-func (m *organizeManager) cancelled() bool {
+// S3:除了 st.Cancel 标记,还感知 JobManager 的 context 取消。
+func (m *organizeManager) cancelled(ctx context.Context) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.st.Cancel
+	c := m.st.Cancel
+	m.mu.Unlock()
+	return c || ctx.Err() != nil
 }
 
 // progress 更新作业实时计数(供 UI 轮询)。
-func (m *organizeManager) progress(done, moved, failed, skipped int, current string) {
+// S3:同时把进度上报到 JobManager(handle.SetProgress)。
+func (m *organizeManager) progress(h *JobHandle, done, moved, failed, skipped int, current string) {
 	m.mu.Lock()
 	m.st.Done = done
 	m.st.Moved = moved
@@ -299,6 +309,9 @@ func (m *organizeManager) progress(done, moved, failed, skipped int, current str
 	m.st.Skipped = skipped
 	m.st.Current = current
 	m.mu.Unlock()
+	if h != nil {
+		h.SetProgress(done, m.st.Total, current)
+	}
 }
 
 // finishOrganize 收尾:写作业摘要、清空单飞状态。
@@ -317,7 +330,6 @@ func (m *organizeManager) finishOrganize(job organizeJob, moved, failed, skipped
 	m.st.Moved, m.st.Failed, m.st.Skipped = moved, failed, skipped
 	m.st.Current = ""
 	m.st.LastError = lastErr
-	m.cancel = nil
 	m.mu.Unlock()
 }
 
@@ -659,7 +671,7 @@ func uniqueTargetPath(abs string) (string, bool) {
 }
 
 // runOrganize 后台执行整理作业:逐条移动、写 journal、完成后增量刷新索引。
-func (s *Server) runOrganize(job organizeJob, items []organizePlanItem) {
+func (s *Server) runOrganize(ctx context.Context, h *JobHandle, job organizeJob, items []organizePlanItem) {
 	m := s.organize
 	journal, err := m.openJournal(job.JobID)
 	if err != nil {
@@ -670,7 +682,7 @@ func (s *Server) runOrganize(job organizeJob, items []organizePlanItem) {
 	cancelled := false
 	changes := make([]IndexChange, 0, len(items))
 	for i, it := range items {
-		if m.cancelled() {
+		if m.cancelled(ctx) {
 			cancelled = true
 			break
 		}
@@ -678,7 +690,7 @@ func (s *Server) runOrganize(job organizeJob, items []organizePlanItem) {
 		if err != nil {
 			skipped++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: "源路径校验失败"})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		toRel := strings.TrimPrefix(it.To, "/"+fromLib.ID+"/")
@@ -686,47 +698,47 @@ func (s *Server) runOrganize(job organizeJob, items []organizePlanItem) {
 		if !withinRoot(fromLib.Path, toAbs) {
 			skipped++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: "目标路径越界"})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		if fromLib.ReadOnly || s.organizeProtectedAbs(fromLib, fromAbs) ||
 			s.organizeProtectedAbs(fromLib, filepath.Dir(toAbs)) {
 			skipped++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: "位于保险箱、回收站或排除目录"})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		if _, statErr := os.Stat(fromAbs); statErr != nil {
 			skipped++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: "源文件不存在(索引过期)"})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(toAbs), 0o755); err != nil {
 			failed++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: "创建目标目录失败: " + err.Error()})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		target, ok := uniqueTargetPath(toAbs)
 		if !ok {
 			failed++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: "无法生成不冲突的目标文件名"})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		s.purgeThumbForTree(fromAbs)
 		if err := os.Rename(fromAbs, target); err != nil {
 			failed++
 			journal.write(organizeJournalLine{From: it.From, To: it.To, Ts: time.Now().Unix(), Err: err.Error()})
-			m.progress(i+1, moved, failed, skipped, it.From)
+			m.progress(h, i+1, moved, failed, skipped, it.From)
 			continue
 		}
 		moved++
 		actual := VirtualPath(fromLib, target)
 		changes = append(changes, IndexChange{Remove: it.From, Add: actual})
 		journal.write(organizeJournalLine{From: it.From, To: actual, Ts: time.Now().Unix(), OK: true})
-		m.progress(i+1, moved, failed, skipped, it.From)
+		m.progress(h, i+1, moved, failed, skipped, it.From)
 	}
 	journal.close()
 	m.finishOrganize(job, moved, failed, skipped, cancelled, "")
@@ -736,7 +748,7 @@ func (s *Server) runOrganize(job organizeJob, items []organizePlanItem) {
 }
 
 // runOrganizeUndo 按 journal 倒序回搬;原位置被占用时跳过并逐条记录。
-func (s *Server) runOrganizeUndo(job organizeJob, plan []organizeJournalLine) {
+func (s *Server) runOrganizeUndo(ctx context.Context, h *JobHandle, job organizeJob, plan []organizeJournalLine) {
 	m := s.organize
 	journal, err := m.openJournal(job.JobID)
 	if err != nil {
@@ -748,7 +760,7 @@ func (s *Server) runOrganizeUndo(job organizeJob, plan []organizeJournalLine) {
 	changes := make([]IndexChange, 0, len(plan))
 	for i := len(plan) - 1; i >= 0; i-- {
 		line := plan[i]
-		if m.cancelled() {
+		if m.cancelled(ctx) {
 			cancelled = true
 			break
 		}
@@ -757,46 +769,46 @@ func (s *Server) runOrganizeUndo(job organizeJob, plan []organizeJournalLine) {
 		if err != nil {
 			skipped++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: "当前路径校验失败"})
-			m.progress(done, moved, failed, skipped, line.From)
+			m.progress(h, done, moved, failed, skipped, line.From)
 			continue
 		}
 		toLib, toAbs, err := s.cfg.Resolve(line.From)
 		if err != nil || toLib.ID != fromLib.ID {
 			skipped++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: "原路径校验失败"})
-			m.progress(done, moved, failed, skipped, line.From)
+			m.progress(h, done, moved, failed, skipped, line.From)
 			continue
 		}
 		if fromLib.ReadOnly || s.organizeProtectedAbs(fromLib, fromAbs) ||
 			s.organizeProtectedAbs(toLib, filepath.Dir(toAbs)) {
 			skipped++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: "位于保险箱、回收站或排除目录"})
-			m.progress(done, moved, failed, skipped, line.From)
+			m.progress(h, done, moved, failed, skipped, line.From)
 			continue
 		}
 		if exists(toAbs) {
 			skipped++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: "原位置已被占用"})
-			m.progress(done, moved, failed, skipped, line.From)
+			m.progress(h, done, moved, failed, skipped, line.From)
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(toAbs), 0o755); err != nil {
 			failed++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: "创建目录失败: " + err.Error()})
-			m.progress(done, moved, failed, skipped, line.From)
+			m.progress(h, done, moved, failed, skipped, line.From)
 			continue
 		}
 		s.purgeThumbForTree(fromAbs)
 		if err := os.Rename(fromAbs, toAbs); err != nil {
 			failed++
 			journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), Err: err.Error()})
-			m.progress(done, moved, failed, skipped, line.From)
+			m.progress(h, done, moved, failed, skipped, line.From)
 			continue
 		}
 		moved++
 		changes = append(changes, IndexChange{Remove: line.To, Add: line.From})
 		journal.write(organizeJournalLine{From: line.To, To: line.From, Ts: time.Now().Unix(), OK: true})
-		m.progress(done, moved, failed, skipped, line.From)
+		m.progress(h, done, moved, failed, skipped, line.From)
 	}
 	journal.close()
 	m.finishOrganize(job, moved, failed, skipped, cancelled, "")
@@ -1018,10 +1030,19 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 		StartedAt: job.StartedAt,
 		Total:     job.Total,
 	}
-	m.cancel = make(chan struct{})
 	m.mu.Unlock()
 
-	go s.runOrganize(job, resp.Items)
+	// S3:通过 JobManager 启动整理任务(单飞键 organizeJobKey + context 取消)。
+	if _, err := s.jobs.Start(r.Context(), organizeJobKind, organizeJobKey, func(ctx context.Context, h *JobHandle) error {
+		s.runOrganize(ctx, h, job, resp.Items)
+		return nil
+	}); err != nil {
+		m.mu.Lock()
+		m.st.Running = false
+		m.mu.Unlock()
+		writeErr(w, http.StatusConflict, "已有整理作业在运行")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "jobId": job.JobID, "total": len(resp.Items)})
 }
 
@@ -1035,12 +1056,12 @@ func (s *Server) handleOrganizeCancel(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	if m.st.Running {
 		m.st.Cancel = true
-		if m.cancel != nil {
-			close(m.cancel)
-			m.cancel = nil
-		}
 	}
 	m.mu.Unlock()
+	// S3:通过 JobManager 取消整理任务(context cancel)。
+	if s.jobs != nil {
+		s.jobs.Cancel(organizeJobKey)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1166,9 +1187,18 @@ func (s *Server) handleOrganizeUndo(w http.ResponseWriter, r *http.Request) {
 		StartedAt: job.StartedAt,
 		Total:     job.Total,
 	}
-	m.cancel = make(chan struct{})
 	m.mu.Unlock()
 
-	go s.runOrganizeUndo(job, plan)
+	// S3:通过 JobManager 启动撤销任务(单飞键 organizeJobKey + context 取消)。
+	if _, err := s.jobs.Start(r.Context(), organizeJobKind, organizeJobKey, func(ctx context.Context, h *JobHandle) error {
+		s.runOrganizeUndo(ctx, h, job, plan)
+		return nil
+	}); err != nil {
+		m.mu.Lock()
+		m.st.Running = false
+		m.mu.Unlock()
+		writeErr(w, http.StatusConflict, "已有整理作业在运行")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "jobId": job.JobID, "total": len(plan)})
 }

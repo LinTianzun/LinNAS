@@ -77,7 +77,10 @@ func NewServer(cfg *Config) *Server {
 		thumbs:         newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
 	}
 	// 统一后台任务框架(S3):每个 kind 独立持久化,保留最近 20 条结果。
-	s.jobs = NewJobManager(NewJobStore(cfg.DataDir, JobKind("patrol"), 20))
+	s.jobs = NewJobManager(nil)
+	s.jobs.RegisterStore(NewJobStore(cfg.DataDir, JobKind("patrol"), 20))
+	s.jobs.RegisterStore(NewJobStore(cfg.DataDir, JobKind("organize"), 20))
+	s.jobs.RegisterStore(NewJobStore(cfg.DataDir, JobKind("content"), 20))
 	s.recoverJobs()
 
 	api := http.NewServeMux()
@@ -112,12 +115,17 @@ func (s *Server) Handler() http.Handler { return s.securityHeaders(s.mux) }
 // recoverJobs 在服务启动时调用:把上次进程中断的未完成作业报告到历史,
 // 实现「服务重启后恢复/报告未完成作业」的验收点。
 func (s *Server) recoverJobs() {
-	if s.jobs == nil || s.jobs.store == nil {
+	if s.jobs == nil {
 		return
 	}
-	interrupted := s.jobs.store.Recover(JobKind("patrol"))
-	for _, key := range interrupted {
-		log.Printf("S3 后台任务: 上次启动前未完成的作业已标记为中断 key=%s", key)
+	for _, kind := range []JobKind{JobKind("patrol"), JobKind("organize"), JobKind("content")} {
+		store := s.jobs.storeFor(kind)
+		if store == nil {
+			continue
+		}
+		for _, key := range store.Recover(kind) {
+			log.Printf("S3 后台任务: 上次启动前未完成的作业已标记为中断 kind=%s key=%s", kind, key)
+		}
 	}
 }
 

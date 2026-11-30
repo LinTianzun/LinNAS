@@ -93,7 +93,7 @@ type JobFunc func(ctx context.Context, h *JobHandle) error
 type JobManager struct {
 	mu      sync.Mutex
 	running map[string]*jobRun
-	store   *JobStore // 可空:不持久化
+	stores  map[JobKind]*JobStore // 按 kind 分组持久化(可空:该 kind 不持久化)
 }
 
 // jobRun 是单次任务的内部运行态。
@@ -103,12 +103,41 @@ type jobRun struct {
 	done   chan struct{}
 }
 
-// NewJobManager 创建任务管理器,可绑定持久化存储(store 可为 nil)。
+// NewJobManager 创建任务管理器。store 可为 nil(不持久化);
+// 需要持久化时用 RegisterStore 按 kind 注册,或直接用带 store 的构造。
 func NewJobManager(store *JobStore) *JobManager {
-	return &JobManager{
+	jm := &JobManager{
 		running: make(map[string]*jobRun),
-		store:   store,
+		stores:  make(map[JobKind]*JobStore),
 	}
+	if store != nil {
+		// 兼容旧调用:单个 store 注册到它的 kind。
+		jm.stores[store.kind] = store
+	}
+	return jm
+}
+
+// RegisterStore 按 kind 注册持久化存储。kind 为 "" 时不注册。
+func (jm *JobManager) RegisterStore(store *JobStore) {
+	if store == nil || store.kind == "" {
+		return
+	}
+	jm.mu.Lock()
+	defer jm.mu.Unlock()
+	if jm.stores == nil {
+		jm.stores = make(map[JobKind]*JobStore)
+	}
+	jm.stores[store.kind] = store
+}
+
+// storeFor 返回 kind 对应的持久化存储(可为 nil)。
+func (jm *JobManager) storeFor(kind JobKind) *JobStore {
+	jm.mu.Lock()
+	defer jm.mu.Unlock()
+	if jm.stores == nil {
+		return nil
+	}
+	return jm.stores[kind]
 }
 
 // Start 启动一个按 key 单飞的后台任务。
@@ -134,8 +163,8 @@ func (jm *JobManager) Start(ctx context.Context, kind JobKind, key string, fn Jo
 	}
 	jm.running[key] = run
 	// 持久化运行中标记(崩溃恢复用)。
-	if jm.store != nil {
-		_ = jm.store.MarkActive(key, run.snap.StartedAt)
+	if store := jm.stores[kind]; store != nil {
+		_ = store.MarkActive(key, run.snap.StartedAt)
 	}
 	go jm.run(jobCtx, run, key, fn)
 	return jobCtx, nil
@@ -166,14 +195,15 @@ func (jm *JobManager) run(ctx context.Context, run *jobRun, key string, fn JobFu
 	} else {
 		run.snap.Status = JobDone
 	}
+	kind := run.snap.Kind
 	delete(jm.running, key)
 	jm.mu.Unlock()
 
 	// 持久化摘要(尽力而为)。
-	if jm.store != nil {
-		_ = jm.store.Append(JobResult{
+	if store := jm.storeFor(kind); store != nil {
+		_ = store.Append(JobResult{
 			Key:        key,
-			Kind:       run.snap.Kind,
+			Kind:       kind,
 			Status:     run.snap.Status,
 			StartedAt:  run.snap.StartedAt,
 			FinishedAt: fin,
@@ -290,6 +320,7 @@ type jobActiveDoc struct {
 // 用统一的 statestore 读写入口。
 type JobStore struct {
 	mu         sync.Mutex
+	kind       JobKind
 	path       string
 	activePath string
 	limit      int
@@ -300,6 +331,7 @@ type JobStore struct {
 // NewJobStore 打开或创建 kind 对应的持久化存储。
 func NewJobStore(dataDir string, kind JobKind, limit int) *JobStore {
 	st := &JobStore{
+		kind:       kind,
 		path:       jobStorePath(dataDir, kind),
 		activePath: activeStorePath(dataDir, kind),
 		limit:      limit,

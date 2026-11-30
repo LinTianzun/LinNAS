@@ -44,6 +44,7 @@ func newPatrolTestServer(t *testing.T) (*Server, *Index, string) {
 		},
 		index:  ix,
 		patrol: newPatrolManager(root),
+		jobs:   NewJobManager(NewJobStore(root, patrolJobKind, 20)),
 	}
 	return s, ix, libDir
 }
@@ -360,7 +361,6 @@ func TestPatrolStartValidationAndConflict(t *testing.T) {
 	s.patrol.mu.Lock()
 	s.patrol.st.Running = false
 	s.patrol.st.Cancel = false
-	s.patrol.cancelCh = nil
 	s.patrol.mu.Unlock()
 }
 

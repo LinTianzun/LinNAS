@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -26,7 +27,7 @@ func newOrganizeTestEnv(t *testing.T) (*Server, *Index, *Config, string) {
 		DataDir:   dataDir,
 		Libraries: []Library{{ID: "lib1", Name: "测试库", Path: root, Enabled: true}},
 	}
-	s := &Server{cfg: cfg, index: ix, organize: newOrganizeManager(dataDir)}
+	s := &Server{cfg: cfg, index: ix, organize: newOrganizeManager(dataDir), jobs: NewJobManager(NewJobStore(dataDir, organizeJobKind, 20))}
 	return s, ix, cfg, root
 }
 
@@ -59,7 +60,6 @@ func startOrganizeJob(s *Server, job organizeJob) {
 		StartedAt: job.StartedAt,
 		Total:     job.Total,
 	}
-	s.organize.cancel = make(chan struct{})
 	s.organize.mu.Unlock()
 }
 
@@ -218,7 +218,7 @@ func TestOrganizePlanRunUndo(t *testing.T) {
 
 	job := organizeJob{JobID: "job-test-1", Kind: "run", RuleID: rule.ID, RuleName: rule.Name, StartedAt: time.Now().Unix(), Total: len(resp.Items)}
 	startOrganizeJob(s, job)
-	s.runOrganize(job, resp.Items)
+	s.runOrganize(context.Background(), nil, job, resp.Items)
 
 	for _, rel := range []string{"a.txt", "b.txt", "sub/c.txt"} {
 		if exists(filepath.Join(root, filepath.FromSlash(rel))) {
@@ -253,7 +253,7 @@ func TestOrganizePlanRunUndo(t *testing.T) {
 	}
 	undoJob := organizeJob{JobID: "undo-test-1", Kind: "undo", UndoOf: job.JobID, StartedAt: time.Now().Unix(), Total: len(plan)}
 	startOrganizeJob(s, undoJob)
-	s.runOrganizeUndo(undoJob, plan)
+	s.runOrganizeUndo(context.Background(), nil, undoJob, plan)
 
 	for _, rel := range []string{"a.txt", "b.txt", "sub/c.txt"} {
 		if !exists(filepath.Join(root, filepath.FromSlash(rel))) {
@@ -303,7 +303,7 @@ func TestOrganizeConflictSuffix(t *testing.T) {
 
 	job := organizeJob{JobID: "job-conflict", Kind: "run", RuleID: rule.ID, RuleName: rule.Name, StartedAt: time.Now().Unix(), Total: len(resp.Items)}
 	startOrganizeJob(s, job)
-	s.runOrganize(job, resp.Items)
+	s.runOrganize(context.Background(), nil, job, resp.Items)
 
 	if !exists(filepath.Join(root, "texts", "a.txt")) {
 		t.Error("原有目标文件不应被覆盖")

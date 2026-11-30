@@ -326,6 +326,10 @@ func main() {
 		})
 		<-shutdown
 		log.Printf("正在关闭...")
+		// 统一后台任务框架:取消所有运行中任务,避免 goroutine 泄漏(托盘退出)。
+		if srv.jobs != nil {
+			srv.jobs.CancelAll()
+		}
 		shutdownHTTP(httpSrv)
 		return
 	}

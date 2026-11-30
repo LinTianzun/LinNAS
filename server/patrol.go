@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -66,12 +67,12 @@ type patrolState struct {
 	LastError  string       `json:"lastError"`
 }
 
-// patrolManager 持有单飞状态、取消通道与历史文件路径。
+// patrolManager 持有单飞状态与历史文件路径。
+// S3:单飞与取消由 JobManager 承担,这里只保留状态与历史(兼容 /api/storage/patrol/*)。
 type patrolManager struct {
-	mu       sync.Mutex
-	st       patrolState
-	cancelCh chan struct{}
-	path     string
+	mu   sync.Mutex
+	st   patrolState
+	path string
 }
 
 // newPatrolManager 创建巡检管理器,历史落 dataDir/patrol.json。
@@ -453,15 +454,24 @@ func (s *Server) upsertFileSig(libID, vpath string, size, modTime int64, sig str
 	return err
 }
 
+// patrolJobKey 是巡检在 JobManager 中的单飞键(S3)。同一时刻只跑一次巡检。
+const patrolJobKey = "patrol"
+
+// patrolJobKind 是巡检在 JobManager 中的任务类别(持久化分组)。
+const patrolJobKind = JobKind("patrol")
+
 // runPatrol 在后台执行一次巡检:先扫描,再把结果写回全局状态并落历史。
-func (s *Server) runPatrol(mode, libID string, cancel <-chan struct{}, started time.Time) {
-	res := s.patrolOnce(mode, libID, cancel, func(done, total int, current string) {
+// S3:以 JobManager 任务的形式运行,ctx 负责取消,handle 上报进度。
+func (s *Server) runPatrol(ctx context.Context, h *JobHandle, mode, libID string) {
+	started := time.Now()
+	res := s.patrolOnce(mode, libID, ctx.Done(), func(done, total int, current string) {
 		m := s.patrol
 		m.mu.Lock()
 		m.st.Done = done
 		m.st.Total = total
 		m.st.Current = current
 		m.mu.Unlock()
+		h.SetProgress(done, total, current)
 	})
 
 	finished := time.Now()
@@ -481,7 +491,6 @@ func (s *Server) runPatrol(mode, libID string, cancel <-chan struct{}, started t
 	}
 	histMode := m.st.Mode
 	histLib := m.st.LibID
-	m.cancelCh = nil
 	m.mu.Unlock()
 
 	m.appendHistory(patrolHistoryItem{
@@ -531,11 +540,21 @@ func (s *Server) handlePatrolStart(w http.ResponseWriter, r *http.Request) {
 		Missing:   []patrolItem{},
 		Failed:    []patrolItem{},
 	}
-	cancelCh := make(chan struct{})
-	m.cancelCh = cancelCh
 	m.mu.Unlock()
 
-	go s.runPatrol(mode, libID, cancelCh, started)
+	// S3:通过 JobManager 启动巡检任务(单飞键 patrolJobKey + context 取消)。
+	_, err := s.jobs.Start(r.Context(), patrolJobKind, patrolJobKey, func(ctx context.Context, h *JobHandle) error {
+		s.runPatrol(ctx, h, mode, libID)
+		return nil
+	})
+	if err != nil {
+		// 单飞冲突(理论上已被上面的 Running 检查挡住,这里兜底)。
+		m.mu.Lock()
+		m.st.Running = false
+		m.mu.Unlock()
+		writeErr(w, 409, "patrol already running")
+		return
+	}
 	writeJSON(w, 200, map[string]any{"ok": true, "mode": mode, "lib": libID})
 }
 
@@ -572,12 +591,12 @@ func (s *Server) handlePatrolCancel(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		if m.st.Running {
 			m.st.Cancel = true
-			if m.cancelCh != nil {
-				close(m.cancelCh)
-				m.cancelCh = nil
-			}
 		}
 		m.mu.Unlock()
+	}
+	// S3:通过 JobManager 取消巡检任务(context cancel)。
+	if s.jobs != nil {
+		s.jobs.Cancel(patrolJobKey)
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
