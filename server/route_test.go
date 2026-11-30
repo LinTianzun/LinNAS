@@ -152,6 +152,12 @@ func TestRoutePolicyManifest(t *testing.T) {
 			continue
 		}
 		seen[key] = true
+		// 每条路由必须显式声明 Role;零值 roleUnknown 表示未声明,
+		// 此时 authorize 会 fail-closed 拒绝,意味着该接口永远无法访问。
+		if rt.Role == roleUnknown {
+			t.Errorf("%s: 未声明 Role(roleUnknown),authorize 会默认拒绝,请在 apiRoutes 中显式指定", key)
+			continue
+		}
 		exp, ok := want[key]
 		if !ok {
 			t.Errorf("路由未在授权清单登记: %s(请在 route_test.go 的 want 中补期望策略)", key)
@@ -178,6 +184,29 @@ func TestRoutePolicyManifest(t *testing.T) {
 		if !seen[key] {
 			t.Errorf("授权清单里的路由已不存在: %s(请同步删除)", key)
 		}
+	}
+
+	// 未知路由(fail-closed):不在路由表里的 /api/ 路径对 user/viewer 必须被拒绝,
+	// 防止手写 if 时代「未登记即放行」的默认行为回归。
+	// admin 是受信角色,保持放行(与历史行为一致),避免管理台被自己锁死。
+	unknown := []struct{ method, path string }{
+		{http.MethodGet, "/api/nonexistent"},
+		{http.MethodPost, "/api/nonexistent"},
+		{http.MethodDelete, "/api/nonexistent"},
+		{http.MethodGet, "/api/"},
+	}
+	for _, u := range unknown {
+		req := httptest.NewRequest(u.method, u.path, nil)
+		if s.authorize(&Session{Role: "user"}, req) {
+			t.Errorf("未知路由 %s %s: user 应被 fail-closed 拒绝", u.method, u.path)
+		}
+		if s.authorize(&Session{Role: "viewer"}, req) {
+			t.Errorf("未知路由 %s %s: viewer 应被 fail-closed 拒绝", u.method, u.path)
+		}
+	}
+	// nil session 一律拒绝。
+	if s.authorize(nil, httptest.NewRequest(http.MethodGet, "/api/ls", nil)) {
+		t.Errorf("nil session 应被拒绝")
 	}
 }
 

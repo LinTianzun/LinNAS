@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"compress/flate"
 	"io"
 	"io/fs"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // ============================================================
@@ -107,6 +109,10 @@ func (s *Server) handleZip(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	zw := zip.NewWriter(w)
+	// 打包以吞吐优先:Deflate 用 BestSpeed(压缩最快),已压缩格式走 Store 不二次压缩。
+	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(out, flate.BestSpeed)
+	})
 	vaultDir := s.vaultDir()
 	for _, it := range items {
 		info, err := os.Stat(it.abs)
@@ -128,10 +134,24 @@ func (s *Server) handleZip(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// zipEntry 是 zipDir 收集的单个文件条目,用于后续并行读取与串行写出。
+type zipEntry struct {
+	abs     string
+	zipName string
+	info    os.FileInfo
+	isStore bool
+	data    []byte // Store 文件的预读内容(并行读取)
+	err     error
+}
+
 // zipDir 递归把一个目录下的内容加入 zip,目录本身作为 zipName 前缀。
+// 已压缩格式(Store)的文件内容会先用有界并发并行读入内存,再按发现顺序串行写出,
+// 以提升大量小文件场景的打包吞吐;Deflate 文件仍按原方式流式压缩。
 func (s *Server) zipDir(zw *zip.Writer, lib *Library, vaultDir, abs, zipName string) error {
 	root := abs
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	var entries []zipEntry
+	// Phase 1: 收集所有文件条目(保持 WalkDir 顺序)。
+	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // 跳过不可读项
 		}
@@ -165,11 +185,82 @@ func (s *Server) zipDir(zw *zip.Writer, lib *Library, vaultDir, abs, zipName str
 			_, _ = zw.CreateHeader(hdr)
 			return nil
 		}
-		if err := addZipFile(zw, p, name, info); err != nil {
-			log.Printf("打包文件 %s 出错: %v", p, err)
-		}
+		entries = append(entries, zipEntry{
+			abs:     p,
+			zipName: name,
+			info:    info,
+			isStore: zipStoreExt(strings.ToLower(filepath.Ext(p))),
+		})
 		return nil
 	})
+	if walkErr != nil {
+		return walkErr
+	}
+	// Phase 2: 并行预读 Store 文件内容(有界并发)。
+	readStoreFiles(entries)
+	// Phase 3: 按发现顺序串行写出。
+	for i := range entries {
+		e := &entries[i]
+		if e.err != nil {
+			log.Printf("读取文件 %s 出错: %v", e.abs, e.err)
+			continue
+		}
+		if e.isStore {
+			if err := addZipFileFromBytes(zw, e.abs, e.zipName, e.info, e.data); err != nil {
+				log.Printf("打包文件 %s 出错: %v", e.abs, err)
+			}
+		} else {
+			if err := addZipFile(zw, e.abs, e.zipName, e.info); err != nil {
+				log.Printf("打包文件 %s 出错: %v", e.abs, err)
+			}
+		}
+	}
+	return nil
+}
+
+// readStoreFiles 用有界并发并行读取所有 Store 条目的文件内容,结果写回 entries[i].data。
+func readStoreFiles(entries []zipEntry) {
+	const workers = 8
+	jobs := make(chan int, len(entries))
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				e := &entries[idx]
+				data, err := os.ReadFile(e.abs)
+				if err != nil {
+					e.err = err
+					continue
+				}
+				e.data = data
+			}
+		}()
+	}
+	for i := range entries {
+		if entries[i].isStore {
+			jobs <- i
+		}
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+// addZipFileFromBytes 把预读的字节写入 zip(Store 条目)。
+func addZipFileFromBytes(zw *zip.Writer, abs, zipName string, info os.FileInfo, data []byte) error {
+	hdr, err := zip.FileInfoHeader(info)
+	if err != nil {
+		return err
+	}
+	hdr.Name = zipName
+	hdr.Method = zip.Store
+	dst, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return err
+	}
+	_, err = dst.Write(data)
+	return err
 }
 
 // addZipFile 把单个文件写入 zip。已压缩格式用 Store,其余 Deflate。

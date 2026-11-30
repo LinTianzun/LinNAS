@@ -60,3 +60,14 @@ func TestSaveConfigRoundTripsPort(t *testing.T) {
 		t.Fatalf("round-trip cfg.Port = %d, want 52888", cfg2.Port)
 	}
 }
+
+func TestLoadConfigIOConcurrencyDefault(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.IOConcurrency != defaultIOConcurrency {
+		t.Fatalf("cfg.IOConcurrency = %d, want %d", cfg.IOConcurrency, defaultIOConcurrency)
+	}
+}

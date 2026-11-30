@@ -7,7 +7,7 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Windows 服务端 | 1.9.6 | `server/config.go` 的 `const Version` |
+| Windows 服务端 | 1.9.7 | `server/config.go` 的 `const Version` |
 | Android 客户端 | 1.8.18（versionCode 27） | `android/app/build.gradle.kts` |
 
 ## 里程碑进度
@@ -27,6 +27,7 @@
 
 ## 最近改动
 
+- 2026-11-30 服务端 **1.9.7（P2 传输与压缩优化）**：① **Zip Deflate BestSpeed**——`server/zip.go` 新增 `RegisterCompressor` 注册 BestSpeed 压缩级别(flate.BestSpeed)，加速 zip 打包下载吞吐。② **Zip 并行读**——`server/zip.go` 改组 `zipDir` 为 3 阶段：WalkDir 收集条目 → 8 worker 有界并发并行读 Store 文件内容 → 按发现顺序串行写出(zip writer 需顺序写)，大量小文件打包提速；新增 `readStoreFiles`、`addZipFileFromBytes`、`zipEntry` 结构。③ **ioConcurrency 可配**——`server/config.go` 新增 `IOConcurrency int`（json:`ioConcurrency`），`server/api.go` 改用 `newIOLimiter(cfg.IOConcurrency)`；默认 2（保守,HDD友好），可在 config.json 设 3-4 提升批处理吞吐。新增 `TestLoadConfigIOConcurrencyDefault`。④ **声明式路由权限（S1）**——`server/routes.go` 路由表每条新增 `Role`（roleAny/roleUser/roleAdmin），`server/route_policy.go` 构建「METHOD path → Role」查找表，`server/api.go` 的 `authorize` 完全改为表驱动：未声明 Role 或未知路由 fail-closed 拒绝；`route_test.go` 新增角色矩阵与未知路由拒绝断言。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿。
 - 2026-11-29 服务端 **1.9.6（P0 安全/备份 + P1 传输/转码性能）**：① 审计日志脱敏——`security_audit.go` 新增 `redactQuerySecrets`/`redactedQueryKeys`，`?token=` 等敏感查询参数写审计前替换 `***`；② config 原子写——`config_store.go` 新增 `writeFileAtomic`（临时文件→fsync→rename），`SaveConfig` 权限 `0644`→`0600`；③ clientIP 防伪造——`api.go` 重写 `clientIP`（新增 `remoteHost`/`isLoopbackIP`），仅回环代理才采信 `X-Forwarded-For` 首跳；④ 备份完整性——新增 `scripts/linnas-state.psm1` 单一状态清单（14 根文件 + `organize/` 子目录），`backup-data.ps1`/`restore-data.ps1` 改清单枚举、格式 v2 兼容 v1；⑤ 上传分块 5→16 MiB——`server/upload.go` `chunkSize`（服务端下发，Android `LinNasClient.kt` 自动跟随）；⑥ 转码硬件编码器——新增 `server/transcode_hw.go`（NVENC/QSV/AMF/MF 探测 + 真实编码测试 + 运行期拉黑回退 `libx264`），`transcode.go` 改用 `encoderArgs()`。新增 `security_hardening_test.go`（12）、`transcode_hw_test.go`（5）。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿。
 - 2026-11-29 服务端 **1.9.5（OPT-P0 传输/静态资源性能优化）**：① **Web 静态资源 gzip/ETag 启动级缓存**——`server/ui_static.go` 新增按文件的 `uiCacheEntry`（ETag / 原始字节 / gzip 字节 / Content-Type），首次请求计算后复用，不再每请求重复 `ReadFile`+`sha256`+gzip（内嵌 `app.js` 数百 KB）；② **上传分块落盘大缓冲 + 复用**——`server/upload.go` 新增 `uploadBufSize=256KB` 与 `uploadBufPool`（`sync.Pool`），`handleUploadChunk` 改用 `copyChunkFromPool`（`io.CopyBuffer`）替代 `io.Copy`（默认仅 32KB 缓冲），减少大分块系统调用与每请求分配。新增 `TestUIHandlerCacheConcurrentSafe`、`TestUploadCopyChunkFromPool`。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿（`-race` 需 gcc，本机无 gcc，race 归 CI）。
 - 2026-11-29 服务端 **1.9.4（OPT-27 Web 总览改版 + 六套主题 + 存储库卡片迁移）**：总览页按参考图重做（hero 横幅 + 40% 环形 + 8 KPI 磁贴 + 两列卡：存储容量概览三段式（非存储库占用/存储库占用/可用）+ 趋势 sparkline + 媒体与内容统计 + 磁盘健康「还剩 X GB 可用」+ 快捷入口 6 方块 + 近期活动）；主题由两套扩为六套（墨绿/墨蓝/琥珀/云白/青瓷/暖沙 + 跟随系统，token 对齐 Android），顶栏单键切换改下拉菜单；存储库操作卡片从首页迁到存储空间页（`renderLibCards` 复用）；`/api/storage/summary` 每库加 `freeMB/totalMB/usedMB`。`server/ui/{src/03-shell,04-overview,12-storage}.js`、`dist/{style.css,index.html,app.js}`、`server/analysis.go`、`server/config.go`。`node --check`、`go build/vet/test`、浏览器实测通过。
@@ -64,8 +65,10 @@
 - 2026-11-28 服务端 **1.9.0（M23/M24）隐私保险箱静态加密**：`.lvault` 容器（AES-256-GCM、64KB 分块、512 字节固定头区、AAD 绑定块索引）与 `encryptedFile`（`io.ReaderAt`+`io.ReadSeeker`，Range/视频拖动按需解密）；**信封密钥层**——`vault.json` 改为只保存「口令 KEK 包裹的随机 VMK」、每文件 CEK 用 VMK 包裹，旧 v1 的 `hash`（=明文主密钥）解锁时自动升级清除；**文件名加密**——磁盘名 token、显示名加密存容器头；**一次性迁移** `POST /api/vault/migrate`（先统计后确认）与 Web「加密现有文件」按钮、未加密标记；Windows 保险箱目录自动「隐藏+系统」属性；上传/导入流式加密（不落明文临时文件），旧明文兼容读取。新增 `server/{vault_keystore,vault_paths,vault_transfer,vault_migrate,vault_hide_windows,vault_hide_other}.go` 与 `server/{vault_encryption_test,vault_hide_windows_test}.go`；`go build` / `go vet` / `go test ./...` 全绿，真实二进制隔离实例冒烟（文件名加密、Range、迁移、改密、v1 配置升级、隐藏属性）通过。版本 1.8.5 → **1.9.0**。
 
 - 2026-11-27 Android **1.8.15**（M13.15）：无选集时收起选集区——新增 pplyEpisodeAreaVisibility()，playlist.isNotEmpty() && !isLandscape() 才显示 episodeArea，单集视频不再空出半屏；多集仍上下分栏。:app:testDebugUnitTest 15/15、ssembleDebug 成功。
-- 2026-11-27 Android **1.8.14**（M13.14）：选集列表从详情 ScrollView 里移出，成为同级独立滚动区（episodeArea + v_episodes 0dp/weight=1/自身滚动），滑动选集只动列表，上方标题与简介不再被顶走、不会被视频盖住。:app:testDebugUnitTest 15/15、ssembleDebug 成功。
-- 2026-11-27 Android **1.8.13**（M13.13）：修复竖屏详情页选集列表「只能看到前 5 集、划不动」——v_episodes 在 ScrollView 里被 wrap_content 测量成可见几行且自身不滚动，现超过 5 集时改为固定高度（最多屏高 55%）并开启列表自身滚动。:app:testDebugUnitTest 15/15、ssembleDebug 成功。
+- 2026-11-27 Android **1.8.14**（M13.14）：选集列表从详情 ScrollView 里移出，成为同级独立滚动区（episodeArea + 
+v_episodes 0dp/weight=1/自身滚动），滑动选集只动列表，上方标题与简介不再被顶走、不会被视频盖住。:app:testDebugUnitTest 15/15、ssembleDebug 成功。
+- 2026-11-27 Android **1.8.13**（M13.13）：修复竖屏详情页选集列表「只能看到前 5 集、划不动」——
+v_episodes 在 ScrollView 里被 wrap_content 测量成可见几行且自身不滚动，现超过 5 集时改为固定高度（最多屏高 55%）并开启列表自身滚动。:app:testDebugUnitTest 15/15、ssembleDebug 成功。
 - 2026-11-27 服务端 **1.8.5**（M22 / BL-017 分享增强）：分享链接支持**下载次数上限**（`maxDownloads`，`dl=1` 下载前 `shareStore.ConsumeDownload`，耗尽后 `Disabled` 并返回 403「下载次数已用完」，`X-Downloads-Remaining` 告知剩余）、**单次链接**（`oneTime`，下载 1 次即失效）、**批量撤销**（`DELETE /api/shares?ids=a,b,c`，权限沿用 admin 或创建者）与**访问统计**（`RecordVisit` 记录 visits / lastVisitAt / lastVisitIp；`List()` 返回 downloads / remaining / visits 等）；Web 创建对话框加次数上限与单次开关，管理列表行内显示统计并支持勾选批量撤销，分享页显示剩余下载次数。新增 `server/share_enhance_test.go`（7 个单测全绿）；隔离实例端到端实测：2 次下载后第 3 次 403，列表显示 disabled:true / downloads:2 / remaining:0 / visits:1。本版本同时含 M21 跨设备播放进度。
 - 2026-11-27 Android **1.8.12**（M13.12）：保险箱解锁后密码弹层自动关闭；指纹凭据与保险箱密码按服务器地址分开保存（换服务器先密码登录、换回原服务器指纹可用）；视频镜像翻转生效（PlayerView 改 texture_view）；媒体文件夹模式选集只取当前文件夹、切类型回根目录；竖屏选集可滚动、打开对齐到播放中集并加粗显示。:app:testDebugUnitTest 15/15、assembleDebug 成功。
 - 2026-11-27 跨设备播放进度（M21 / BL-013）：新增 `server/playback.go` 与 `playback_test.go`（按账号隔离、`DataDir/playback.json` 原子写、`GET/POST /api/playback` 与 `GET /api/playback/recent`，viewer 可读写自己的进度）；Web 播放器读取远端/本地较新位置并每 10s 回写；Android `LinNasClient.getPlayback/putPlayback` + `PlayerActivity` 启动恢复与每 15s/暂停/结束同步。`go test/vet` 与 `node --check` 通过，Android `:app:testDebugUnitTest` / `:app:assembleDebug` 通过。

@@ -6,7 +6,7 @@ import (
 )
 
 // Version of linNas server.
-const Version = "1.9.6"
+const Version = "1.9.7"
 
 // DefaultPort is the port linNas listens on by default.
 const DefaultPort = 52700
@@ -35,6 +35,8 @@ type Config struct {
 	SpaceCriticalPercent int `json:"spaceCriticalPercent"`
 	// WolHosts 记住的 Wake-on-LAN 主机列表。
 	WolHosts []WolHost `json:"wolHosts,omitempty"`
+	// IOConcurrency 后台重任务 IO 并发槽位。默认 2(保守,HDD友好),可在 config.json 通过 ioConcurrency 设为 3-4 以提升批处理吞吐(SSD/高配机器).
+	IOConcurrency int `json:"ioConcurrency,omitempty"`
 	// ServerName 用户自定义的服务器显示名(如「客厅NAS」),空 = 默认 "LinNAS"。
 	ServerName string `json:"serverName,omitempty"`
 }
@@ -50,6 +52,7 @@ func (c Config) DisplayName() string {
 // 默认值(0 表示用户显式关闭,与「未设置」区分)。
 const (
 	defaultTrashRetentionDays   = 30
+	defaultIOConcurrency        = 2
 	defaultTranscodeCacheMB     = 2048
 	defaultSpaceWarnPercent     = 10
 	defaultSpaceCriticalPercent = 3

@@ -71,7 +71,7 @@ func NewServer(cfg *Config) *Server {
 		playback:       newPlaybackStore(cfg.DataDir),
 		playlists:      newPlaylistStore(cfg.DataDir),
 		vaultTransfers: newVaultTransferStore(cfg.DataDir),
-		io:             newIOLimiter(ioSlots),
+		io:             newIOLimiter(cfg.IOConcurrency),
 		thumbs:         newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
 	}
 
@@ -244,84 +244,38 @@ func (s *Server) withToken(next http.Handler) http.Handler {
 	})
 }
 
-// authorize 根据角色限制访问:admin 全部;user 可读写文件但不能改系统/用户;viewer 只读。
+// authorize 根据角色限制访问,决策完全来自路由表(routes.go 的 apiRoute.Role)。
+// 路由表是唯一决策来源:新增 /api/ 接口必须显式声明 Role,否则 routeRoleFor
+// 返回「未知路由」并被 fail-closed 拒绝(403),不再像旧实现那样默认放行。
+//
+// 角色决策规则(与 route_test.go 授权矩阵一一对应):
+//   - admin 始终放行(管理台不会被自己的策略锁死)。
+//   - user 允许 Role != roleAdmin 的路由(即 roleAny / roleUser)。
+//   - viewer 仅允许 Role == roleAny 的路由(只读 + 账号私有写例外,如
+//     playback / alerts/ack / auth / vault unlock|lock / users/password)。
+//   - 未知路由(不在表中)一律拒绝。
 func (s *Server) authorize(sess *Session, r *http.Request) bool {
-	role := sess.Role
-	if role == "admin" {
+	if sess == nil {
+		return false
+	}
+	if sess.Role == "admin" {
 		return true
 	}
-	p := r.URL.Path
-	m := r.Method
-	// 首次启动初始化向导是公开端点(免鉴权),任何角色都放行——它只会在
-	// 尚无任何账号/库时被调用,且 handleSetupComplete 内部有 needsSetup 保护。
-	if p == "/api/setup/status" || p == "/api/setup/complete" {
-		return true
-	}
-	// 任何登录用户都可以修改自己的密码
-	if p == "/api/users/password" {
-		return true
-	}
-	// 告警已读状态只影响本人看到的提醒,任意登录角色(含 viewer)都可以标记。
-	if p == "/api/alerts/ack" {
-		return true
-	}
-	// 播放进度是每个账号自己的数据,任意登录角色(含 viewer)都可以读写。
-	if strings.HasPrefix(p, "/api/playback") {
-		return true
-	}
-	// 音乐歌单同样是每个账号自己的数据(按账号隔离),任意登录角色(含 viewer)
-	// 都可以管理自己的歌单;必须放在下面的 viewer 只读规则之前才会生效。
-	if strings.HasPrefix(p, "/api/music/playlists") {
-		return true
-	}
-	// 保险箱传输记录是只读列表,任意登录角色(含 viewer)都可以查看。
-	if p == "/api/vault/transfers" && m == "GET" {
-		return true
-	}
-	// 管理员专属
-	if strings.HasPrefix(p, "/api/users") || strings.HasPrefix(p, "/api/audit") {
+	role, ok := routeRoleFor(r.Method, r.URL.Path)
+	if !ok {
+		// 未知路由:fail-closed,不泄露路由是否存在,也不默认放行。
 		return false
 	}
-	if p == "/api/settings" && m != "GET" {
+	switch sess.Role {
+	case "user":
+		// user 被拒绝的只有 roleAdmin(管理员专属)路由。
+		return role != roleAdmin
+	case "viewer":
+		// viewer 只能访问 roleAny 路由(只读端点与账号私有数据写例外)。
+		return role == roleAny
+	default:
 		return false
 	}
-	if (p == "/api/libs" || p == "/api/libs/update") && m != "GET" {
-		return false
-	}
-	// 在电脑本机任意位置新建目录(添加存储库用),属于系统级写操作,仅管理员
-	if p == "/api/fs/mkdir" {
-		return false
-	}
-	if p == "/api/devices/clear" {
-		return false
-	}
-	// 远程访问与开机自启属于系统级设置,只有管理员能动
-	if (p == "/api/remote/serve" || p == "/api/autostart") && m != "GET" {
-		return false
-	}
-	// 维护操作(清理回收站/转码缓存)仅管理员
-	if p == "/api/maintenance/cleanup" {
-		return false
-	}
-	// Wake-on-LAN 的增删与发送属于系统级操作,仅管理员
-	if strings.HasPrefix(p, "/api/wol") && m != "GET" {
-		return false
-	}
-	// 自动整理会移动文件,全部接口(含规则与作业列表)仅管理员
-	if strings.HasPrefix(p, "/api/organize") {
-		return false
-	}
-	// 只读角色禁止一切写操作(读、登录、退出、解锁除外)
-	if role == "viewer" && (m == "POST" || m == "DELETE") {
-		switch {
-		case strings.HasPrefix(p, "/api/auth"):
-			return true
-		case p == "/api/vault/unlock" || p == "/api/vault/lock":
-			return true
-		}
-		return false
-	}
-	return true
 }
 
 // clientIP 返回请求来源 IP。
