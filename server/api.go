@@ -213,7 +213,8 @@ func (w *loggingResponseWriter) Flush() {
 func (s *Server) withToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/api/health" || p == "/api/auth/status" || p == "/api/auth/login" {
+		if p == "/api/health" || p == "/api/auth/status" || p == "/api/auth/login" ||
+			p == "/api/setup/status" || p == "/api/setup/complete" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -251,6 +252,11 @@ func (s *Server) authorize(sess *Session, r *http.Request) bool {
 	}
 	p := r.URL.Path
 	m := r.Method
+	// 首次启动初始化向导是公开端点(免鉴权),任何角色都放行——它只会在
+	// 尚无任何账号/库时被调用,且 handleSetupComplete 内部有 needsSetup 保护。
+	if p == "/api/setup/status" || p == "/api/setup/complete" {
+		return true
+	}
 	// 任何登录用户都可以修改自己的密码
 	if p == "/api/users/password" {
 		return true
@@ -318,15 +324,37 @@ func (s *Server) authorize(sess *Session, r *http.Request) bool {
 	return true
 }
 
+// clientIP 返回请求来源 IP。
+// 只有当 TCP 对端是本机(回环)反向代理时,才采信 X-Forwarded-For 的第一个 IP;
+// 否则一律用真实套接字对端地址(RemoteAddr)。这样局域网 / 远程客户端无法通过
+// 伪造 X-Forwarded-For 头来污染审计日志或绕过基于 IP 的限制。
 func clientIP(r *http.Request) string {
-	if ip := r.Header.Get("X-Forwarded-For"); ip != "" {
-		return strings.Split(ip, ",")[0]
+	peer := remoteHost(r)
+	if isLoopbackIP(peer) {
+		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+			if ip := strings.TrimSpace(strings.Split(fwd, ",")[0]); ip != "" {
+				return ip
+			}
+		}
 	}
+	return peer
+}
+
+// remoteHost 提取 RemoteAddr 的主机部分(去掉端口);解析失败时原样返回。
+func remoteHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// isLoopbackIP 判断是否为本机回环地址(IPv4 127.x.x.x 或 IPv6 ::1)。
+func isLoopbackIP(ip string) bool {
+	if net.ParseIP(ip).IsLoopback() {
+		return true
+	}
+	return strings.EqualFold(ip, "localhost")
 }
 
 // ---- JSON helpers ----

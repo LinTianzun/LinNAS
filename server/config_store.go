@@ -70,10 +70,36 @@ func applyPortEnv(cfg *Config) {
 }
 
 // SaveConfig persists config to dataDir/config.json.
+// 用「临时文件 → rename」原子替换,避免断电 / 并发写留半截;
+// 敏感配置落盘权限收紧为 0600(仅当前用户可读)。
 func (c *Config) SaveConfig() error {
 	raw, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(c.DataDir, configFileName), raw, 0o644)
+	return writeFileAtomic(filepath.Join(c.DataDir, configFileName), raw, 0o600)
+}
+
+// writeFileAtomic 把数据原子写入 path:先写同目录临时文件 → fsync → rename 覆盖。
+// Windows 下 rename 前需先移除已存在的目标文件;敏感内容建议传 0o600。
+// 失败时尽力清理临时文件,不改动原文件。
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	// 刷盘:确保数据在 rename 前真正落盘,降低断电丢失/半截风险。
+	if f, err := os.OpenFile(tmp, os.O_WRONLY, perm); err == nil {
+		_ = f.Sync()
+		_ = f.Close()
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }

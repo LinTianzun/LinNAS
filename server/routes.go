@@ -120,6 +120,9 @@ func (s *Server) apiRoutes() []apiRoute {
 		// 安全:多用户 / 会话 / 操作日志 / 分享链接
 		{Method: "GET", Pattern: "/api/auth/status", Handler: s.handleAuthStatus, NoAuth: true},
 		{Method: "POST", Pattern: "/api/auth/login", Handler: s.handleAuthLogin, NoAuth: true},
+		// 首次启动初始化向导(免鉴权:此时还没有任何账号/令牌)
+		{Method: "GET", Pattern: "/api/setup/status", Handler: s.handleSetupStatus, NoAuth: true},
+		{Method: "POST", Pattern: "/api/setup/complete", Handler: s.handleSetupComplete, NoAuth: true},
 		{Method: "GET", Pattern: "/api/auth/me", Handler: s.handleAuthMe},
 		{Method: "POST", Pattern: "/api/auth/logout", Handler: s.handleAuthLogout},
 		{Method: "GET", Pattern: "/api/auth/sessions", Handler: s.handleAuthSessions},

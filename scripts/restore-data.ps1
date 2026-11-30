@@ -8,6 +8,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+
+# 持久化状态清单单一来源(见 linnas-state.psm1 头部注释)。恢复用它校验 manifest 路径白名单。
+Import-Module (Join-Path $PSScriptRoot "linnas-state.psm1") -Force
+$supportedVersions = @(1, 2)
+
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
     if (-not [string]::IsNullOrWhiteSpace($env:LINNAS_DATA)) {
         $DataDir = $env:LINNAS_DATA
@@ -25,22 +30,13 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf) -or
 }
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.formatVersion -ne 1) {
-    throw "Unsupported backup format version: $($manifest.formatVersion)"
+if ([int]$manifest.formatVersion -notin $supportedVersions) {
+    throw "Unsupported backup format version: $($manifest.formatVersion) (supported: $($supportedVersions -join ', '))"
 }
 
 $payloadFull = [System.IO.Path]::GetFullPath($payloadDir).TrimEnd('\') + '\'
 $expectedFiles = @($manifest.files)
-$allowedFiles = @(
-    "config.json",
-    "users.json",
-    "shares.json",
-    "audit.log",
-    "vault.json",
-    "index.db",
-    "index.db-wal",
-    "index.db-shm"
-)
+# Test-AllowedBackupPath(来自 linnas-state.psm1)判断相对路径是否属于允许的持久化文件。
 $seenFiles = @{}
 foreach ($entry in $expectedFiles) {
     $relative = [string]$entry.path
@@ -48,7 +44,7 @@ foreach ($entry in $expectedFiles) {
         throw "Backup manifest contains an invalid path: $relative"
     }
     $relative = $relative.Replace('/', '\')
-    if ($relative -notin $allowedFiles -or $seenFiles.ContainsKey($relative)) {
+    if (-not (Test-AllowedBackupPath -RelativePath $relative) -or $seenFiles.ContainsKey($relative)) {
         throw "Backup manifest contains an unsupported or duplicate file: $relative"
     }
     $seenFiles[$relative] = $true

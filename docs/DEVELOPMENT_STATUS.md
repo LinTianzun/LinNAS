@@ -1,20 +1,21 @@
 # 开发状态（DEVELOPMENT STATUS）
 
-> 快照时间：2026-11-29（Asia/Shanghai）。
+> 快照时间：2026-11-30（Asia/Shanghai）。
 > 本文件是**当前状态**快照；任务流水见 [TASK_HISTORY.md](TASK_HISTORY.md)，正在做的事见 [CURRENT_TASK.md](CURRENT_TASK.md)。
 
 ## 版本
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Windows 服务端 | 1.9.4 | `server/config.go` 的 `const Version` |
-| Android 客户端 | 1.8.17（versionCode 26） | `android/app/build.gradle.kts` |
+| Windows 服务端 | 1.9.6 | `server/config.go` 的 `const Version` |
+| Android 客户端 | 1.8.18（versionCode 27） | `android/app/build.gradle.kts` |
 
 ## 里程碑进度
 
-- **M1–M13 均已交付**（逐项见 [PLAN.md](../PLAN.md) 与 [TASK_HISTORY.md](TASK_HISTORY.md)）：
-  - 服务端：核心文件 API / Range、媒体库索引与增量 + 对账、转码、WebDAV、安全（多用户 / 会话 / 分享 / 审计）、Zip、WoL、音乐、存储分析、媒体库排除。
-  - Android：连接 / 发现、浏览 / 上传 / 下载、播放器、主题、保险箱、回收站、分享、多用户、离线缓存、传输中心、生物识别、版本检查。
+- **M1–M23 均已交付**（逐项见 [PLAN.md](../PLAN.md) 与 [TASK_HISTORY.md](TASK_HISTORY.md)）：
+  - 服务端：核心文件 API / Range、媒体库索引与增量 + 对账、转码、WebDAV、安全（多用户 / 会话 / 分享 / 审计）、Zip、WoL、音乐、存储分析、媒体库排除、**首次启动引导（M23）**。
+  - Android：连接 / 发现、浏览 / 上传 / 下载、播放器、主题、保险箱、回收站、分享、多用户、离线缓存、传输中心、生物识别、版本检查、**首次启动引导（M23）**。
+- **M23 双端首次启动引导已交付**（2026-11-30）：服务端 `setup.go`（`/api/setup/status` + `/api/setup/complete`，免鉴权）+ Web UI 4 步向导；Android `OnboardingActivity` + `Prefs.onboarded` 拦截，权限按需请求、可跳过。
 - **M10（Android 端到端验收）已通过真机基本回归**：2026-11-26 用户单设备实测未发现阻断问题；完整 Android 7 / 14 多机型矩阵与只读账号场景列为可选补测。
 - **M15 已全部交付**：批次 1（趋势快照 / 磁盘健康 / 空间告警）与批次 2（校验巡检 + 磁盘健康按存储库过滤），2026-11-26 部署到本机 52700；**M16 已全部交付**：批次 3（正文索引与内容搜索）2026-11-26、批次 4（自动整理规则：预览 → 执行 → 记录 → 撤销）2026-11-27 均部署到本机 52700，服务端随之升至 **1.8.0**（文本类 UTF-8 优先 / GB18030 兜底，PDF 未索引；磁盘健康默认只显示承载已添加存储库的磁盘）。
 
@@ -26,6 +27,8 @@
 
 ## 最近改动
 
+- 2026-11-29 服务端 **1.9.6（P0 安全/备份 + P1 传输/转码性能）**：① 审计日志脱敏——`security_audit.go` 新增 `redactQuerySecrets`/`redactedQueryKeys`，`?token=` 等敏感查询参数写审计前替换 `***`；② config 原子写——`config_store.go` 新增 `writeFileAtomic`（临时文件→fsync→rename），`SaveConfig` 权限 `0644`→`0600`；③ clientIP 防伪造——`api.go` 重写 `clientIP`（新增 `remoteHost`/`isLoopbackIP`），仅回环代理才采信 `X-Forwarded-For` 首跳；④ 备份完整性——新增 `scripts/linnas-state.psm1` 单一状态清单（14 根文件 + `organize/` 子目录），`backup-data.ps1`/`restore-data.ps1` 改清单枚举、格式 v2 兼容 v1；⑤ 上传分块 5→16 MiB——`server/upload.go` `chunkSize`（服务端下发，Android `LinNasClient.kt` 自动跟随）；⑥ 转码硬件编码器——新增 `server/transcode_hw.go`（NVENC/QSV/AMF/MF 探测 + 真实编码测试 + 运行期拉黑回退 `libx264`），`transcode.go` 改用 `encoderArgs()`。新增 `security_hardening_test.go`（12）、`transcode_hw_test.go`（5）。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿。
+- 2026-11-29 服务端 **1.9.5（OPT-P0 传输/静态资源性能优化）**：① **Web 静态资源 gzip/ETag 启动级缓存**——`server/ui_static.go` 新增按文件的 `uiCacheEntry`（ETag / 原始字节 / gzip 字节 / Content-Type），首次请求计算后复用，不再每请求重复 `ReadFile`+`sha256`+gzip（内嵌 `app.js` 数百 KB）；② **上传分块落盘大缓冲 + 复用**——`server/upload.go` 新增 `uploadBufSize=256KB` 与 `uploadBufPool`（`sync.Pool`），`handleUploadChunk` 改用 `copyChunkFromPool`（`io.CopyBuffer`）替代 `io.Copy`（默认仅 32KB 缓冲），减少大分块系统调用与每请求分配。新增 `TestUIHandlerCacheConcurrentSafe`、`TestUploadCopyChunkFromPool`。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿（`-race` 需 gcc，本机无 gcc，race 归 CI）。
 - 2026-11-29 服务端 **1.9.4（OPT-27 Web 总览改版 + 六套主题 + 存储库卡片迁移）**：总览页按参考图重做（hero 横幅 + 40% 环形 + 8 KPI 磁贴 + 两列卡：存储容量概览三段式（非存储库占用/存储库占用/可用）+ 趋势 sparkline + 媒体与内容统计 + 磁盘健康「还剩 X GB 可用」+ 快捷入口 6 方块 + 近期活动）；主题由两套扩为六套（墨绿/墨蓝/琥珀/云白/青瓷/暖沙 + 跟随系统，token 对齐 Android），顶栏单键切换改下拉菜单；存储库操作卡片从首页迁到存储空间页（`renderLibCards` 复用）；`/api/storage/summary` 每库加 `freeMB/totalMB/usedMB`。`server/ui/{src/03-shell,04-overview,12-storage}.js`、`dist/{style.css,index.html,app.js}`、`server/analysis.go`、`server/config.go`。`node --check`、`go build/vet/test`、浏览器实测通过。
 - 2026-11-29 服务端 **1.9.4（OPT-28 搜索目录/日志分页/音乐歌单/保险箱传输记录）**：新增 `GET /api/search`（`type=dir|all`，`IndexHit.isDir`）、`GET /api/audit/paged`（admin，分页+筛选，`/api/audit` 不变）、`GET/POST/PUT/DELETE /api/music/playlists`（按账号隔离）、`GET /api/vault/transfers`（保险箱传输记录与普通审计隔离）。新增 `server/{music_playlists,vault_transfers}.go` + 4 测试；改 10 文件。`gofmt`（空）、`go vet`、`go test -count=1 ./...` 全绿。
 - 2026-11-29 Android（未发布，OPT-26 传输进度条 + 保险箱进度条 + 记录隔离）：上传进度条改为 400ms 定时刷新可见页签 + 分块内进度节流（根因：原来只在手动刷新、5MiB 分块完成才回调）；保险箱下载/导入改 `KIND_VAULT` 类型不进普通下载列表、通知栏脱敏；`VaultActivity` 加传输记录区块 + `LinearProgressIndicator`；`LinNasClient.vaultUpload` 加 `onProgress` 回调（默认空参）。新增 `TransferProgress.kt` + 22 单测。`:app:testDebugUnitTest` 37/37、assembleDebug 通过。

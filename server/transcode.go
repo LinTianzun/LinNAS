@@ -57,13 +57,18 @@ func (s *Server) streamVideo(w http.ResponseWriter, r *http.Request, abs string,
 		}
 	}
 
-	args := []string{"-v", "error", "-nostdin"}
+	probeHardwareEncoder(ff) // 确保硬件编码器已探测(进程内一次)
+	codec, preset, extra := encoderArgs()
+	args := append([]string{"-v", "error", "-nostdin"}, extra...)
 	if t != "" && t != "0" {
 		args = append(args, "-ss", t)
 	}
+	if preset != "" {
+		args = append(args, "-preset", preset)
+	}
 	args = append(args,
 		"-i", abs,
-		"-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
+		"-c:v", codec,
 		"-c:a", "aac", "-b:a", "160k", "-ac", "2",
 		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
 		"-f", "mp4",
@@ -109,9 +114,18 @@ func (s *Server) streamVideo(w http.ResponseWriter, r *http.Request, abs string,
 		dst = io.MultiWriter(w, pf)
 	}
 	fw := &flushWriter{w: dst, f: flusher}
-	_, copyErr := io.Copy(fw, stdout)
+	n, copyErr := io.Copy(fw, stdout)
 	close(stop)
-	_ = cmd.Wait()
+	waitErr := cmd.Wait()
+	// 硬件编码器运行期失败(探测通过但真实转码报错)时拉黑,使后续请求回退 libx264。
+	// 本次请求的 HTTP 头已发出、无法重试,只能保证下一个请求不再撞同一个坏编码器。
+	// 判定:用了非 libx264 编码器 + 几乎无输出(转码输出应为数百 KB 起) + ffmpeg/拷贝异常。
+	if codec != "libx264" && n < 64*1024 && (waitErr != nil || copyErr != nil) {
+		if markEncoderBroken(codec) {
+			log.Printf("转码输出异常(%d bytes,wait=%v copy=%v),已切换到 libx264: %s",
+				n, waitErr, copyErr, strings.TrimSpace(stderr.String()))
+		}
+	}
 	if copyErr == nil && pf != nil {
 		_ = pf.Close()
 		pf = nil

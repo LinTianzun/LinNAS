@@ -1,6 +1,6 @@
 # LinNAS — 本地云盘/NAS 方案与版本路线图
 
-> 当前组件版本（2026-11-29）：Windows 服务端 **1.9.4**；Android 客户端 **1.8.18**（`versionCode` 27）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
+> 当前组件版本（2026-11-29）：Windows 服务端 **1.9.6**；Android 客户端 **1.8.18**（`versionCode` 27）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
 
 > 下文保留早期技术决策与里程碑记录；历史版本号描述当时状态，不代表当前版本。
 
@@ -563,3 +563,22 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
   - `server/ui/dist/app.js`（`showTrash()` 之后）：`NAV_MOBILE_MAX=899`、`navIsMobile()`、`navSetOpen(open)`、`navClose()`、`navToggle()`；`#btn-nav` 切换、`#nav-mask` 点击收起、`#sidebar` 委托点击任一条目后自动收起、Escape 关闭、`resize` 到宽屏自动复位。
 - **实测**：390×844 移动视口下——点 `#btn-nav` 抽屉打开（transform→none、遮罩显示、body 锁滚动、按钮图标变 ×）；点侧栏条目 / 遮罩 / 按 ESC 均自动收起；切到 1440×900 宽屏——汉堡按钮隐藏、侧栏恢复 sticky 常驻、抽屉状态清空。截图 `shots/v1.8.5-mobile-sidebar.png`。
 - **部署**：`go build` 后停旧实例换包，`/api/health`=1.8.5，线上 `/ui/*` 校验 `nav-toggle`/`sidebar.open`/`btn-nav`/`navSetOpen` 全部命中。
+### M23 双端首次启动引导（2026-11-30，服务端 exe + Android apk）
+> 状态：已实现，双端产物构建通过。
+
+**目标**：新装 exe / apk 的用户第一次打开不再面对空界面，先走一段内置初始化向导介绍核心能力；可跳过。
+
+**服务端（Windows exe）**
+- 首次运行（`DataDir` 下无 `setup.json`）时 Web UI 显示 4 步向导：欢迎 → 选存储库 → 创建默认管理员（默认 `admin`，随机口令）→ 完成；支持跳过、可只设访问口令不建账号。
+- 新增 `server/setup.go`：`setupState{Onboarded,At,By}` 持久化到 `setup.json`；`GET /api/setup/status`（返回 `needsSetup/multiUser/userCount`）、`POST /api/setup/complete`（校验库路径、创建默认 admin、写 `config.json` + `setup.json`、触发索引扫描，返回 `username/generated/password/libraries`）；两者均免鉴权（`NoAuth`）。
+- `routes.go` 注册两条 setup 路由；`api.go` 的 `withToken` 放行名单与 `authorize` 放行 setup 路由；`route_test.go` 路由权限清单登记。
+- `main.go`：首启自动注册 `H:\ I:\\` 改为仅在 `setupMarkerOnboarded(dataDir)` 为真时执行，避免向导期间抢占存储库。
+- UI：`server/ui/src/14-setup.js` + `dist/index.html` 的 `.setup-wizard` 覆盖层 + `dist/style.css` 样式；`boot()` 先查 `/api/setup/status`，`needsSetup` 则进入向导。
+
+**Android（apk）**
+- 首次启动（`Prefs.onboarded` 为 false）时 `MainActivity.onCreate` 拦截，进入 `OnboardingActivity`。
+- `OnboardingActivity.kt` + `activity_onboarding.xml`：品牌区 + 功能亮点（随拍随传 / 在线播放 / 扫码即连 / 数据在自己手里）+「开始使用 / 跳过」；两者都标记 `Prefs.setOnboarded(true)` 并进入主界面。
+- 权限**不**在引导页申请，统一按需请求（用户用到某功能时才申请对应权限）。
+- `LinNasClient.kt`（`Prefs`）新增 `KEY_ONBOARDED="onboarded"`、`onboarded()` / `setOnboarded()`；`AndroidManifest.xml` 注册 `OnboardingActivity`（`exported=false`）。
+
+**验证**：`go build/vet/test`、Android `:app:compileDebugKotlin` / `:app:assembleDebug` / `:app:testDebugUnitTest` 全绿。

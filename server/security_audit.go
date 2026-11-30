@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -235,7 +236,7 @@ func (s *Server) auditLog(next http.Handler) http.Handler {
 			target = r.URL.Query().Get("id")
 		}
 		if target == "" && r.URL.RawQuery != "" {
-			target = r.URL.RawQuery
+			target = redactQuerySecrets(r.URL.RawQuery)
 		}
 		s.audit.Add(AuditEntry{
 			Time: time.Now().Unix(), User: currentUserName(r), IP: clientIP(r),
@@ -243,4 +244,42 @@ func (s *Server) auditLog(next http.Handler) http.Handler {
 			Target: target, Status: rec.status, RequestID: requestIDFrom(r),
 		})
 	})
+}
+
+// redactedQueryKeys 是审计日志里需要脱敏的查询参数名(值会被替换成 ***),
+// 避免分享/下载直链里的 token 等明文凭据落进 audit.log。
+var redactedQueryKeys = map[string]bool{
+	"token":    true,
+	"access":   true, // 保险箱访问口令
+	"password": true,
+	"pwd":      true,
+}
+
+// redactQuerySecrets 把查询串里敏感参数的值替换为 ***,保留参数名与顺序。
+// 无法解析的查询串原样返回(宁可不脱敏也不改动日志结构)。
+func redactQuerySecrets(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	u, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return rawQuery
+	}
+	changed := false
+	for k, vals := range u {
+		if !redactedQueryKeys[strings.ToLower(k)] {
+			continue
+		}
+		for i := range vals {
+			if vals[i] != "" {
+				vals[i] = "***"
+				changed = true
+			}
+		}
+		u[k] = vals
+	}
+	if !changed {
+		return rawQuery
+	}
+	return u.Encode()
 }

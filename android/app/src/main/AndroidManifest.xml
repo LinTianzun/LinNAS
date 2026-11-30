@@ -38,6 +38,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 首次启动引导页 -->
+        <activity android:name=".OnboardingActivity" android:exported="false" />
         <!-- 崩溃详情页 -->
         <activity android:name=".CrashActivity" android:exported="false" />
         <!-- 保险箱 -->

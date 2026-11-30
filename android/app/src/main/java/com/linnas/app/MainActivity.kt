@@ -166,6 +166,12 @@ class MainActivity : AppCompatActivity() {
         setTheme(ThemeStore.styleRes(this))
         super.onCreate(savedInstanceState)
         Prefs.init(applicationContext)
+        // 首次启动引导：尚未完成引导则先进入引导页。
+        if (!Prefs.onboarded()) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            finish()
+            return
+        }
         lifecycleScope.launch {
             try {
                 OfflineDownloader.recoverInterrupted(this@MainActivity)

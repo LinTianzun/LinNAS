@@ -15,8 +15,35 @@ import (
 	"time"
 )
 
-// chunkSize is the fixed upload chunk size (5 MiB).
-const chunkSize = 5 << 20
+// chunkSize 是单个上传分块的大小(16 MiB)。
+// 服务端通过 /api/upload/init 响应把该值下发给客户端,Android 读取后按此分块,
+// 因此改这一处即可两端同步。更大的分块减少 HTTP 往返与系统调用次数,
+// 局域网大文件上传吞吐更高;客户端对慢网仍有 maxChunk(受会话声明大小约束)兜底。
+const chunkSize = 16 << 20
+
+// uploadBufSize 是单个上传分块落盘时使用的拷贝缓冲大小。
+// io.Copy 默认只用 32KB 缓冲,大分块(16MiB)会触发大量 read/write 系统调用;
+// 改用更大的缓冲(256KB)能显著减少系统调用次数、提高吞吐,同时不会为每个
+// 请求永久占用大内存——缓冲通过 uploadBufPool 在分块之间复用。
+const uploadBufSize = 256 << 10
+
+// uploadBufPool 复用上传落盘的拷贝缓冲,避免每个分块都重新分配/GC。
+var uploadBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, uploadBufSize)
+		return &b
+	},
+}
+
+// copyChunkFromPool 用复用的大缓冲把一个上传分块从 r.Body 拷到落盘文件。
+// 语义与 io.Copy 一致(返回写入字节数与首个错误),但用 256KB 缓冲 + sync.Pool,
+// 减少大分块(5MiB)下的系统调用次数与每请求分配。
+func copyChunkFromPool(dst io.Writer, src io.Reader) (int64, error) {
+	bufp := uploadBufPool.Get().(*[]byte)
+	buf := *bufp
+	defer uploadBufPool.Put(bufp)
+	return io.CopyBuffer(dst, src, buf)
+}
 
 // uploadSession tracks one in-flight resumable upload.
 type uploadSession struct {
@@ -265,7 +292,7 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "定位临时文件失败: "+err.Error())
 		return
 	}
-	n, copyErr := io.Copy(f, r.Body)
+	n, copyErr := copyChunkFromPool(f, r.Body)
 	if copyErr != nil {
 		truncateErr := f.Truncate(start)
 		closeErr := f.Close()

@@ -30,6 +30,9 @@ object Prefs {
     private const val KEY_SERVER_NAME = "server_name"
     private const val KEY_SERVER_NAME_BASE = "server_name_base"
 
+    // 首次启动引导标记：为 true 后不再显示 OnboardingActivity。
+    private const val KEY_ONBOARDED = "onboarded"
+
     private lateinit var sp: android.content.SharedPreferences
     private var appCtx: Context? = null
 
@@ -102,6 +105,12 @@ object Prefs {
 
     fun getBool(key: String, def: Boolean): Boolean = sp.getBoolean(key, def)
     fun setBool(key: String, value: Boolean) = sp.edit().putBoolean(key, value).apply()
+
+    /** 是否已完成首次启动引导。 */
+    fun onboarded(): Boolean = getBool(KEY_ONBOARDED, false)
+
+    /** 标记首次启动引导已完成。 */
+    fun setOnboarded(value: Boolean) = setBool(KEY_ONBOARDED, value)
 
     /** 保存会话元数据：token 加密，其余明文。登录成功时无条件调用。 */
     fun saveSessionMeta(token: String, user: String, role: String, baseUrl: String) {
@@ -901,9 +910,9 @@ class LinNasClient {
         val uploadId = init.getString("uploadId")
         control?.uploadId = uploadId
         var sent = init.getLong("received")
-        val chunkSize = init.getLong("chunkSize").takeIf { it > 0 } ?: (5L * 1024 * 1024)
+        val chunkSize = init.getLong("chunkSize").takeIf { it > 0 } ?: (16L * 1024 * 1024)
 
-        // 分块内进度:一块 5 MiB 只在块末回调一次的话,小文件根本看不到过程
+        // 分块内进度:一块 16 MiB 只在块末回调一次的话,小文件根本看不到过程
         // (0 → 100% 一跳到底)。这里把「已确认上传的字节 + 本块已读字节」报出去,
         // 并用 ProgressThrottle 节流,避免每 64KB 刷一次 UI。
         val throttle = ProgressThrottle()

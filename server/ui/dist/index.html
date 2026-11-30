@@ -781,6 +781,78 @@
 
 
 <div id="toast" class="toast" hidden></div>
+
+<!-- 首次启动初始化向导 -->
+<div class="setup-wizard" id="setup-wizard" hidden>
+  <div class="setup-box">
+    <div class="setup-head">
+      <span class="brand-led"></span>
+      <h1>欢迎使用 linNas</h1>
+      <p>几步完成初始配置,马上开始使用你的家庭云盘。</p>
+    </div>
+
+    <!-- 第 1 步:欢迎 -->
+    <div class="setup-step" id="setup-step-welcome">
+      <div class="setup-feat">
+        <span data-icon="drive" class="setup-fic"></span>
+        <div><b>本地存储</b><p>文件保存在你自己的硬盘上,不依赖任何第三方云。</p></div>
+      </div>
+      <div class="setup-feat">
+        <span data-icon="wifi" class="setup-fic"></span>
+        <div><b>局域网访问</b><p>手机与电脑在同一 WiFi 下即可访问,无需公网。</p></div>
+      </div>
+      <div class="setup-feat">
+        <span data-icon="film" class="setup-fic"></span>
+        <div><b>媒体中心</b><p>自动索引视频、图片、音乐,在线播放。</p></div>
+      </div>
+      <button class="btn primary btn-block" id="setup-start">开始设置</button>
+    </div>
+
+    <!-- 第 2 步:存储库 -->
+    <div class="setup-step" id="setup-step-libs" hidden>
+      <h2>选择存储目录</h2>
+      <p class="setup-sub">添加你的文件所在的磁盘或文件夹,手机和浏览器将能访问这些位置。</p>
+      <div class="setup-libs" id="setup-libs">
+        <!-- 动态:检测到的候选目录 -->
+      </div>
+      <div class="setup-addlib">
+        <input id="setup-lib-path" placeholder="手动输入路径,例如 D:\媒体">
+        <button class="btn" id="setup-add-lib-btn" type="button">添加</button>
+      </div>
+      <div class="setup-nav">
+        <button class="btn ghost" id="setup-libs-back">上一步</button>
+        <button class="btn primary" id="setup-libs-next">下一步</button>
+      </div>
+    </div>
+
+    <!-- 第 3 步:管理员账号 -->
+    <div class="setup-step" id="setup-step-admin" hidden>
+      <h2>创建管理员账号</h2>
+      <p class="setup-sub">这是管理 linNas 的账号,请设置一个密码。可以留空自动生成。</p>
+      <label>用户名 <input id="setup-admin-user" value="admin" readonly></label>
+      <label>密码 <input id="setup-admin-pw" type="password" placeholder="留空自动生成" autocomplete="new-password"></label>
+      <label>确认密码 <input id="setup-admin-pw2" type="password" placeholder="再次输入" autocomplete="new-password"></label>
+      <div class="setup-nav">
+        <button class="btn ghost" id="setup-admin-back">上一步</button>
+        <button class="btn primary" id="setup-admin-next">完成设置</button>
+      </div>
+    </div>
+
+    <!-- 完成页 -->
+    <div class="setup-step" id="setup-step-done" hidden>
+      <div class="setup-done-ic" data-icon="check"></div>
+      <h2>设置完成!</h2>
+      <p class="setup-sub">你的 linNas 已经就绪,以下是管理员账号信息,请妥善保管并尽快修改密码。</p>
+      <div class="setup-creds">
+        <label>用户名 <span id="setup-done-user" class="creds-val"></span></label>
+        <label>密码 <span id="setup-done-pw" class="creds-val mono"></span></label>
+      </div>
+      <p class="setup-warn" id="setup-done-warn" hidden>⚠ 这是自动生成的初始密码,请尽快在右上角账号菜单里修改。</p>
+      <button class="btn primary btn-block" id="setup-done-enter">进入 linNas</button>
+    </div>
+  </div>
+</div>
+
 <script src="app.js"></script>
 </body>
 </html>

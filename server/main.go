@@ -172,8 +172,10 @@ func main() {
 		}
 	}
 
-	// 首次运行:自动注册存在的 H:\、I:\ 外置盘,省得手动添加
-	if len(cfg.Libraries) == 0 {
+	// 首次运行:自动注册存在的 H:\、I:\ 外置盘,省得手动添加。
+	// 注意:仅在「尚未完成初始化向导」时跳过自动注册——如果用户还没走引导,
+	// 由向导页自己选择存储库;一旦完成,再启动就不再重复注册。
+	if len(cfg.Libraries) == 0 && setupMarkerOnboarded(dataDir) {
 		candidates := []struct{ name, path string }{
 			{"H盘", `H:\`},
 			{"I盘", `I:\`},

@@ -103,6 +103,8 @@ func TestRoutePolicyManifest(t *testing.T) {
 		"POST /api/devices/clear":           {user: false, viewer: false},
 		"GET /api/auth/status":              {user: true, viewer: true},
 		"POST /api/auth/login":              {user: true, viewer: true},
+		"GET /api/setup/status":             {user: true, viewer: true},
+		"POST /api/setup/complete":          {user: true, viewer: true},
 		"GET /api/auth/me":                  {user: true, viewer: true},
 		"POST /api/auth/logout":             {user: true, viewer: true},
 		"GET /api/auth/sessions":            {user: true, viewer: true},

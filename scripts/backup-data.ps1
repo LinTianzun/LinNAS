@@ -7,6 +7,13 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+
+# 持久化状态清单单一来源(见 linnas-state.psm1 头部注释)。
+Import-Module (Join-Path $PSScriptRoot "linnas-state.psm1") -Force
+$manifestVersion = Get-StateManifestVersion
+$persistentFiles = Get-PersistentFiles
+$subdirPatterns  = Get-PersistentSubdirPatterns
+
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
     if (-not [string]::IsNullOrWhiteSpace($env:LINNAS_DATA)) {
         $DataDir = $env:LINNAS_DATA
@@ -37,22 +44,13 @@ if (Test-Path -LiteralPath $backupPath) {
     $backupPath += "-" + [guid]::NewGuid().ToString("N")
 }
 $payloadDir = Join-Path $backupPath "data"
-$persistentFiles = @(
-    "config.json",
-    "users.json",
-    "shares.json",
-    "audit.log",
-    "vault.json",
-    "index.db",
-    "index.db-wal",
-    "index.db-shm"
-)
 
 New-Item -ItemType Directory -Force -Path $destinationRoot | Out-Null
 New-Item -ItemType Directory -Path $payloadDir | Out-Null
 $completed = $false
 try {
     $copiedFiles = @()
+    # 1) 数据目录根层的持久化文件。
     foreach ($name in $persistentFiles) {
         $sourceFile = Join-Path $sourceDir $name
         if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) {
@@ -60,6 +58,20 @@ try {
         }
         Copy-Item -LiteralPath $sourceFile -Destination (Join-Path $payloadDir $name)
         $copiedFiles += $name
+    }
+    # 2) 子目录里的持久化文件(如 organize/jobs.json、organize/journal-*.jsonl)。
+    foreach ($spec in $subdirPatterns) {
+        $subSourceDir = Join-Path $sourceDir $spec.Dir
+        if (-not (Test-Path -LiteralPath $subSourceDir -PathType Container)) {
+            continue
+        }
+        $matches = Get-ChildItem -LiteralPath $subSourceDir -Filter $spec.Pattern -File -ErrorAction SilentlyContinue
+        foreach ($m in $matches) {
+            $subDestDir = Join-Path $payloadDir $spec.Dir
+            New-Item -ItemType Directory -Force -Path $subDestDir | Out-Null
+            Copy-Item -LiteralPath $m.FullName -Destination (Join-Path $subDestDir $m.Name)
+            $copiedFiles += (Join-Path $spec.Dir $m.Name)
+        }
     }
 
     $fileEntries = @(
@@ -73,7 +85,7 @@ try {
         }
     )
     $manifest = [ordered]@{
-        formatVersion = 1
+        formatVersion = $manifestVersion
         createdAtUtc  = [DateTime]::UtcNow.ToString("o")
         sourceDataDir = $sourceDir
         files         = $fileEntries

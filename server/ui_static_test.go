@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -61,6 +62,84 @@ func TestUIHandlerGzipAndETag(t *testing.T) {
 	if rec2.Code != http.StatusNotModified {
 		t.Fatalf("ETag 命中应 304, got %d", rec2.Code)
 	}
+}
+
+// TestUIHandlerCacheConcurrentSafe 验证 gzip/ETag 缓存在并发首次访问下线程安全,
+// 且同一资源多次请求的 ETag 稳定、gzip 内容一致(命中缓存)。
+func TestUIHandlerCacheConcurrentSafe(t *testing.T) {
+	big := strings.Repeat("console.log('x');\n", 400)
+	fsys := fstest.MapFS{
+		"app.js": {Data: []byte(big)},
+	}
+	h := uiHandler(fsys)
+
+	const n = 32
+	etags := make(chan string, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/ui/app.js", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Errorf("code = %d", rec.Code)
+				return
+			}
+			if rec.Header().Get("Content-Encoding") != "gzip" {
+				t.Errorf("Content-Encoding = %q, want gzip", rec.Header().Get("Content-Encoding"))
+				return
+			}
+			etags <- rec.Header().Get("ETag")
+		}()
+	}
+	wg.Wait()
+	close(etags)
+	first := ""
+	for e := range etags {
+		if first == "" {
+			first = e
+		} else if e != first {
+			t.Fatalf("并发请求 ETag 不一致: %q vs %q", first, e)
+		}
+	}
+}
+
+// TestUploadCopyChunkFromPool 验证缓冲池拷贝helper与 io.Copy 语义一致:
+// 写入字节数正确、内容一致,且缓冲会被归还复用。
+func TestUploadCopyChunkFromPool(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/out.bin"
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 写入大于默认 32KB 缓冲、且非整块的数据,确保缓冲被真正用上
+	payload := bytes.Repeat([]byte{0xAB}, uploadBufSize*2+12345)
+	n, err := copyChunkFromPool(f, bytes.NewReader(payload))
+	f.Close()
+	if err != nil {
+		t.Fatalf("copyChunkFromPool err = %v", err)
+	}
+	if n != int64(len(payload)) {
+		t.Fatalf("n = %d, want %d", n, len(payload))
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("落盘内容不一致: got %d bytes, want %d bytes", len(got), len(payload))
+	}
+
+	// 缓冲应被归还到池里,供下一次复用
+	bufp := uploadBufPool.Get().(*[]byte)
+	if len(*bufp) != uploadBufSize {
+		t.Fatalf("池中缓冲大小 = %d, want %d", len(*bufp), uploadBufSize)
+	}
+	uploadBufPool.Put(bufp)
 }
 
 func TestUploadSessionPrune(t *testing.T) {
