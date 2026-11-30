@@ -81,29 +81,5 @@ func (c *Config) SaveConfig() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(c.DataDir, configFileName), raw, 0o600)
-}
-
-// writeFileAtomic 把数据原子写入 path:先写同目录临时文件 → fsync → rename 覆盖。
-// Windows 下 rename 前需先移除已存在的目标文件;敏感内容建议传 0o600。
-// 失败时尽力清理临时文件,不改动原文件。
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, perm); err != nil {
-		return err
-	}
-	// 刷盘:确保数据在 rename 前真正落盘,降低断电丢失/半截风险。
-	if f, err := os.OpenFile(tmp, os.O_WRONLY, perm); err == nil {
-		_ = f.Sync()
-		_ = f.Close()
-	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomic(filepath.Join(c.DataDir, configFileName), raw, stateFilePerm)
 }

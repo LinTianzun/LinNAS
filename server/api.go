@@ -49,6 +49,8 @@ type Server struct {
 	io *ioLimiter
 	// thumbs 调度缩略图生成(并发上限 + 同文件去重 + 失败短期缓存)。
 	thumbs *thumbGen
+	// jobs 统一后台任务框架(S3):单飞键 + context 取消 + 进度快照 + 最近结果持久化。
+	jobs *JobManager
 }
 
 // NewServer creates the HTTP mux with all routes registered.
@@ -74,6 +76,9 @@ func NewServer(cfg *Config) *Server {
 		io:             newIOLimiter(cfg.IOConcurrency),
 		thumbs:         newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
 	}
+	// 统一后台任务框架(S3):每个 kind 独立持久化,保留最近 20 条结果。
+	s.jobs = NewJobManager(NewJobStore(cfg.DataDir, JobKind("patrol"), 20))
+	s.recoverJobs()
 
 	api := http.NewServeMux()
 	for _, rt := range s.apiRoutes() {
@@ -103,6 +108,18 @@ func NewServer(cfg *Config) *Server {
 
 // Handler returns the root handler.
 func (s *Server) Handler() http.Handler { return s.securityHeaders(s.mux) }
+
+// recoverJobs 在服务启动时调用:把上次进程中断的未完成作业报告到历史,
+// 实现「服务重启后恢复/报告未完成作业」的验收点。
+func (s *Server) recoverJobs() {
+	if s.jobs == nil || s.jobs.store == nil {
+		return
+	}
+	interrupted := s.jobs.store.Recover(JobKind("patrol"))
+	for _, key := range interrupted {
+		log.Printf("S3 后台任务: 上次启动前未完成的作业已标记为中断 key=%s", key)
+	}
+}
 
 // securityHeaders 为所有响应补充基础安全响应头。
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

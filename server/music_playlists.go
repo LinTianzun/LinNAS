@@ -1,9 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -54,26 +52,16 @@ func newPlaylistStore(dataDir string) *playlistStore {
 		byUser: map[string][]playlist{},
 		path:   filepath.Join(dataDir, "playlists.json"),
 	}
-	if raw, err := os.ReadFile(st.path); err == nil {
-		var doc playlistsDoc
-		if json.Unmarshal(raw, &doc) == nil && doc.Playlists != nil {
-			st.byUser = doc.Playlists
-		}
+	var doc playlistsDoc
+	if found, err := readStateJSON(st.path, &doc); err == nil && found && doc.Playlists != nil {
+		st.byUser = doc.Playlists
 	}
 	return st
 }
 
 // saveLocked 先写临时文件再原子替换(调用方需持有 mu)。
 func (st *playlistStore) saveLocked() error {
-	raw, err := json.MarshalIndent(playlistsDoc{Playlists: st.byUser}, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, st.path)
+	return writeStateJSON(st.path, playlistsDoc{Playlists: st.byUser})
 }
 
 // List 返回某账号的歌单副本(调用方拿到的可以随意改,不会影响存储)。

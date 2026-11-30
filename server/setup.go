@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,12 +39,9 @@ func (s *Server) needsSetup() bool {
 
 // loadSetupState reads the setup marker file; nil means it doesn't exist.
 func (s *Server) loadSetupState() *setupState {
-	raw, err := os.ReadFile(filepath.Join(s.cfg.DataDir, setupStateFileName))
-	if err != nil {
-		return nil
-	}
 	var st setupState
-	if err := json.Unmarshal(raw, &st); err != nil {
+	found, err := readStateJSON(filepath.Join(s.cfg.DataDir, setupStateFileName), &st)
+	if !found || err != nil {
 		return nil
 	}
 	return &st
@@ -53,22 +49,15 @@ func (s *Server) loadSetupState() *setupState {
 
 // saveSetupState persists the setup marker atomically.
 func (s *Server) saveSetupState(st setupState) error {
-	raw, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(filepath.Join(s.cfg.DataDir, setupStateFileName), raw, 0o600)
+	return writeStateJSON(filepath.Join(s.cfg.DataDir, setupStateFileName), st)
 }
 
 // setupMarkerOnboarded reports whether the setup marker exists and is true.
 // Used by main.go to decide whether to auto-register H:\\ I:\\ on first run.
 func setupMarkerOnboarded(dataDir string) bool {
-	raw, err := os.ReadFile(filepath.Join(dataDir, setupStateFileName))
-	if err != nil {
-		return false
-	}
 	var st setupState
-	if err := json.Unmarshal(raw, &st); err != nil {
+	found, err := readStateJSON(filepath.Join(dataDir, setupStateFileName), &st)
+	if !found || err != nil {
 		return false
 	}
 	return st.Onboarded

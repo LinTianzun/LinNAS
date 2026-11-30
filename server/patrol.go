@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -114,12 +113,8 @@ type patrolHistoryDoc struct {
 // loadHistory 读取历史文件;不存在或损坏时返回空列表。
 func (m *patrolManager) loadHistory() patrolHistoryDoc {
 	doc := patrolHistoryDoc{Items: []patrolHistoryItem{}}
-	raw, err := os.ReadFile(m.path)
-	if err != nil {
-		return doc
-	}
 	var loaded patrolHistoryDoc
-	if json.Unmarshal(raw, &loaded) == nil && loaded.Items != nil {
+	if found, err := readStateJSON(m.path, &loaded); err == nil && found && loaded.Items != nil {
 		doc.Items = loaded.Items
 	}
 	return doc
@@ -132,11 +127,7 @@ func (m *patrolManager) appendHistory(item patrolHistoryItem) {
 	if len(doc.Items) > patrolHistoryMax {
 		doc.Items = doc.Items[len(doc.Items)-patrolHistoryMax:]
 	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(m.path, raw, 0o644)
+	_ = writeStateJSON(m.path, doc)
 }
 
 // readHistory 返回最近 limit 条历史(最新在前)。

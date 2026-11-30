@@ -15,10 +15,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -143,33 +141,21 @@ func newAuthStore(dataDir string, idleMinutes int) *authStore {
 }
 
 func (a *authStore) load() {
-	raw, err := os.ReadFile(a.path)
-	if err != nil {
-		return
-	}
 	var doc usersDoc
-	if json.Unmarshal(raw, &doc) == nil {
+	if found, err := readStateJSON(a.path, &doc); err == nil && found {
 		a.users = doc.Users
 	}
 }
 
 func (a *authStore) saveLocked() error {
-	raw, err := json.MarshalIndent(usersDoc{Users: a.users}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(a.path, raw, 0o600)
+	return writeStateJSON(a.path, usersDoc{Users: a.users})
 }
 
 // loadSessions 把上次运行时的会话读回内存,让服务重启后客户端不必重新登录。
 // 只有仍存在且未被禁用的用户会话会被恢复;停机时长不计入闲置超时(恢复时把 LastSeen 置为当前时间)。
 func (a *authStore) loadSessions() {
-	raw, err := os.ReadFile(a.sessPath)
-	if err != nil {
-		return
-	}
 	var doc sessionsDoc
-	if json.Unmarshal(raw, &doc) != nil {
+	if found, err := readStateJSON(a.sessPath, &doc); !found || err != nil {
 		return
 	}
 	now := time.Now().Unix()
@@ -207,11 +193,7 @@ func (a *authStore) saveSessionsLocked() {
 			IP: s.IP, Created: s.Created, LastSeen: s.LastSeen,
 		})
 	}
-	raw, err := json.MarshalIndent(sessionsDoc{Sessions: list}, "", "  ")
-	if err != nil {
-		return
-	}
-	if os.WriteFile(a.sessPath, raw, 0o600) == nil {
+	if writeStateJSON(a.sessPath, sessionsDoc{Sessions: list}) == nil {
 		a.sessSavedAt = time.Now().Unix()
 	}
 }
@@ -460,12 +442,8 @@ func (a *authStore) noteFailLocked(key string) {
 
 // loadFails 从 lockouts.json 恢复登录失败计数与锁定(重启后防爆破仍生效)。
 func (a *authStore) loadFails() {
-	raw, err := os.ReadFile(a.failsPath)
-	if err != nil {
-		return
-	}
 	var doc map[string]lockoutRecord
-	if json.Unmarshal(raw, &doc) != nil {
+	if found, err := readStateJSON(a.failsPath, &doc); !found || err != nil {
 		return
 	}
 	now := time.Now()
@@ -488,11 +466,7 @@ func (a *authStore) saveFailsLocked() {
 	for k, st := range a.fails {
 		doc[k] = lockoutRecord{Fails: st.fails, LockUntil: st.lockUntil.Unix(), Last: st.last.Unix()}
 	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(a.failsPath, raw, 0o600)
+	_ = writeStateJSON(a.failsPath, doc)
 }
 
 // LockRemaining 返回某「用户名 + IP」还要等多少秒才能再试(0 = 未锁定)。

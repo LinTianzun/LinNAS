@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -104,23 +103,21 @@ func (s *Server) inVault(abs string) bool {
 func (s *Server) vaultCfgPath() string { return filepath.Join(s.cfg.DataDir, "vault.json") }
 
 func (s *Server) readVaultCfg() (*vaultConfig, error) {
-	raw, err := os.ReadFile(s.vaultCfgPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	var vc vaultConfig
-	if err := json.Unmarshal(raw, &vc); err != nil {
+	found, err := readStateJSON(s.vaultCfgPath(), &vc)
+	if err != nil {
+		// 损坏 / IO错误一律上抛:保险库配置读不出来时绝不能当成「未配置」,
+		// 否则会把已加密的目录误判成空库。
 		return nil, err
+	}
+	if !found {
+		return nil, nil
 	}
 	return &vc, nil
 }
 
 func (s *Server) writeVaultCfg(vc *vaultConfig) error {
-	raw, _ := json.MarshalIndent(vc, "", "  ")
-	return os.WriteFile(s.vaultCfgPath(), raw, 0o600)
+	return writeStateJSON(s.vaultCfgPath(), vc)
 }
 
 // pbkdf2Key derives a key from password+salt with HMAC-SHA256.

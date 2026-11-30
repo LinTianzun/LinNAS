@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -45,26 +44,16 @@ func newPlaybackStore(dataDir string) *playbackStore {
 		users: map[string][]playbackEntry{},
 		path:  filepath.Join(dataDir, "playback.json"),
 	}
-	if raw, err := os.ReadFile(st.path); err == nil {
-		var doc playbackDoc
-		if json.Unmarshal(raw, &doc) == nil && doc.Users != nil {
-			st.users = doc.Users
-		}
+	var doc playbackDoc
+	if found, err := readStateJSON(st.path, &doc); err == nil && found && doc.Users != nil {
+		st.users = doc.Users
 	}
 	return st
 }
 
 // saveLocked 先写临时文件再原子替换（调用方需持有 mu）。
 func (p *playbackStore) saveLocked() error {
-	raw, err := json.MarshalIndent(playbackDoc{Users: p.users}, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := p.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p.path)
+	return writeStateJSON(p.path, playbackDoc{Users: p.users})
 }
 
 // playbackUserKey 返回当前账号的隔离键；未登录（局域网开放模式）归入 guest。

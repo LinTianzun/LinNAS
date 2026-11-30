@@ -1,10 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -53,22 +51,16 @@ type alertStore struct {
 // newAlertStore 打开 DataDir/alerts.json(不存在时从空列表开始)。
 func newAlertStore(dataDir string) *alertStore {
 	st := &alertStore{path: filepath.Join(dataDir, "alerts.json")}
-	if raw, err := os.ReadFile(st.path); err == nil {
-		var doc alertDoc
-		if json.Unmarshal(raw, &doc) == nil {
-			st.items = doc.Alerts
-		}
+	var doc alertDoc
+	if found, err := readStateJSON(st.path, &doc); err == nil && found {
+		st.items = doc.Alerts
 	}
 	return st
 }
 
 // saveLocked 把当前列表写盘(调用方需持有 mu)。
 func (a *alertStore) saveLocked() error {
-	raw, err := json.MarshalIndent(alertDoc{Alerts: a.items, SavedAt: time.Now().Unix()}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(a.path, raw, 0o600)
+	return writeStateJSON(a.path, alertDoc{Alerts: a.items, SavedAt: time.Now().Unix()})
 }
 
 // Sync 合并当前告警:保留 firstAt/acked,内容变化时更新并刷新 lastAt,

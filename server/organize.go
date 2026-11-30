@@ -195,12 +195,8 @@ func (m *organizeManager) journalPath(jobID string) string {
 
 // loadRules 读取规则文件;文件缺失或损坏时返回空规则集。
 func (m *organizeManager) loadRules() organizeRulesDoc {
-	raw, err := os.ReadFile(m.rulesPath())
-	if err != nil {
-		return organizeRulesDoc{Rules: []organizeRule{}}
-	}
 	var doc organizeRulesDoc
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.Rules == nil {
+	if found, err := readStateJSON(m.rulesPath(), &doc); err != nil || !found || doc.Rules == nil {
 		return organizeRulesDoc{Rules: []organizeRule{}}
 	}
 	return doc
@@ -211,28 +207,13 @@ func (m *organizeManager) saveRules(doc organizeRulesDoc) error {
 	if doc.Rules == nil {
 		doc.Rules = []organizeRule{}
 	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(m.rulesPath()), 0o755); err != nil {
-		return err
-	}
-	tmp := m.rulesPath() + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.rulesPath())
+	return writeStateJSON(m.rulesPath(), doc)
 }
 
 // loadJobs 读取作业历史;缺失或损坏时返回空列表。
 func (m *organizeManager) loadJobs() organizeJobsDoc {
-	raw, err := os.ReadFile(m.jobsPath())
-	if err != nil {
-		return organizeJobsDoc{Items: []organizeJob{}}
-	}
 	var doc organizeJobsDoc
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.Items == nil {
+	if found, err := readStateJSON(m.jobsPath(), &doc); err != nil || !found || doc.Items == nil {
 		return organizeJobsDoc{Items: []organizeJob{}}
 	}
 	return doc
@@ -245,14 +226,7 @@ func (m *organizeManager) appendJobLocked(job organizeJob) {
 	if len(doc.Items) > organizeJobsMax {
 		doc.Items = doc.Items[len(doc.Items)-organizeJobsMax:]
 	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(m.dir(), 0o755); err != nil {
-		return
-	}
-	_ = os.WriteFile(m.jobsPath(), raw, 0o644)
+	_ = writeStateJSON(m.jobsPath(), doc)
 }
 
 // organizeJournal 是一次作业的移动记录写入器,每行一条 JSON。

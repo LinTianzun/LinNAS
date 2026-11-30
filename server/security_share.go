@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
@@ -64,21 +63,15 @@ type shareStore struct {
 
 func newShareStore(dataDir string) *shareStore {
 	st := &shareStore{path: filepath.Join(dataDir, "shares.json")}
-	if raw, err := os.ReadFile(st.path); err == nil {
-		var doc sharesDoc
-		if json.Unmarshal(raw, &doc) == nil {
-			st.items = doc.Shares
-		}
+	var doc sharesDoc
+	if found, err := readStateJSON(st.path, &doc); err == nil && found {
+		st.items = doc.Shares
 	}
 	return st
 }
 
 func (st *shareStore) saveLocked() error {
-	raw, err := json.MarshalIndent(sharesDoc{Shares: st.items}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(st.path, raw, 0o600)
+	return writeStateJSON(st.path, sharesDoc{Shares: st.items})
 }
 
 func (st *shareStore) Add(sh Share) error {
