@@ -135,19 +135,37 @@ func blockAAD(index uint64) []byte {
 	return append(aad, idx[:]...)
 }
 
+// lvaultHeaderFits 校验 header 序列化后能否放进 reserve 字节的头部区。
+func lvaultHeaderFits(h lvaultHeader, reserve int64) error {
+	meta, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	metaCap := reserve - lvaultFixedHeader
+	if int64(len(meta)) > metaCap {
+		return fmt.Errorf("保险箱:容器头过大(%d 字节,上限 %d)", len(meta), metaCap)
+	}
+	return nil
+}
+
 // writeLvaultHeaderFixed 把 header 写到 ws 的偏移 0 处,并把头部区补齐到
-// lvaultHeaderReserve 字节(JSON 尾部补空格 —— JSON 允许尾随空白)。
+// reserve 字节(JSON 尾部补空格 —— JSON 允许尾随空白)。reserve 必须是
+// 该容器数据区的起始偏移:新容器用 lvaultHeaderReserve,原地改名旧容器
+// 时用读到的 dataStart,避免覆盖已有密文。
 // 返回写入的头部区总字节数,即数据区起始偏移。
-func writeLvaultHeaderFixed(ws io.WriteSeeker, h lvaultHeader) (int64, error) {
+func writeLvaultHeaderFixed(ws io.WriteSeeker, h lvaultHeader, reserve int64) (int64, error) {
+	if reserve < lvaultFixedHeader {
+		return 0, fmt.Errorf("保险箱:容器头预留区过小(%d)", reserve)
+	}
 	meta, err := json.Marshal(h)
 	if err != nil {
 		return 0, err
 	}
-	metaCap := lvaultHeaderReserve - lvaultFixedHeader
-	if len(meta) > metaCap {
+	metaCap := reserve - lvaultFixedHeader
+	if int64(len(meta)) > metaCap {
 		return 0, fmt.Errorf("保险箱:容器头过大(%d 字节,上限 %d)", len(meta), metaCap)
 	}
-	buf := make([]byte, lvaultHeaderReserve)
+	buf := make([]byte, reserve)
 	copy(buf, lvaultMagic)
 	buf[8] = lvaultVersion
 	binary.LittleEndian.PutUint32(buf[12:16], uint32(metaCap))

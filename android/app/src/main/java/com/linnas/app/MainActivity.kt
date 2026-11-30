@@ -55,7 +55,11 @@ class MainActivity : AppCompatActivity() {
         connectAndLoad()
     }
 
-    private lateinit var fileAdapter: FileListAdapter
+    internal lateinit var fileAdapter: FileListAdapter
+    internal lateinit var batchBar: View
+    internal lateinit var batchCount: TextView
+    internal var selecting = false
+    internal val selectedVps = linkedSetOf<String>()
     internal lateinit var mediaAdapter: MediaGridAdapter
     internal lateinit var mediaFolderAdapter: MediaFolderAdapter
     internal var mediaMode = "flat"          // flat=全部平铺 / folder=文件夹浏览
@@ -80,7 +84,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var fileGrid: RecyclerView
     internal lateinit var filesEmpty: View
     private lateinit var diskInfo: TextView
-    private lateinit var gridAdapter: FileGridAdapter
+    internal lateinit var gridAdapter: FileGridAdapter
     internal var disksList: List<DiskInfo> = emptyList()
     private var viewMode = "list"
     internal var sortKey = "name"
@@ -124,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val pickFile = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
         if (curPath.isEmpty()) { toast("先进入一个存储库"); return@registerForActivityResult }
         for (u in uris) enqueueUpload(u)
@@ -215,16 +219,40 @@ class MainActivity : AppCompatActivity() {
             { vp -> client.thumbUrl(vp) },
             ::onRowOpen,
             ::onRowMore,
-        ) { vpath ->
-            val min = PlaybackStore.remainingMin(this, vpath)
-            if (min > 0) "继续观看 · 还剩约 $min 分钟" else null
-        }
+            resumeLabelFor = { vpath ->
+                val min = PlaybackStore.remainingMin(this, vpath)
+                if (min > 0) "继续观看 · 还剩约 $min 分钟" else null
+            },
+            hiddenFor = { e -> isMediaHidden(vpathOf(e)) },
+            selectingFor = { selecting },
+            selectedFor = { row -> row is ListRow.FileRow && vpathOf(row.e) in selectedVps },
+            onLongPress = { row, _ -> startSelection(row) },
+        )
         fileList.layoutManager = LinearLayoutManager(this)
         fileList.adapter = fileAdapter
 
-        gridAdapter = FileGridAdapter({ vp -> client.thumbUrl(vp) }, ::onRowOpen, ::onRowMore)
+        gridAdapter = FileGridAdapter(
+            { vp -> client.thumbUrl(vp) }, ::onRowOpen, ::onRowMore,
+            hiddenFor = { e -> isMediaHidden(vpathOf(e)) },
+            selectingFor = { selecting },
+            selectedFor = { row -> row is ListRow.FileRow && vpathOf(row.e) in selectedVps },
+            onLongPress = { row, _ -> startSelection(row) },
+        )
         fileGrid.layoutManager = GridLayoutManager(this, 2)
         fileGrid.adapter = gridAdapter
+
+        batchBar = findViewById(R.id.batchBar)
+        batchCount = findViewById(R.id.batchCount)
+        findViewById<View>(R.id.btnBatchCancel).setOnClickListener { exitSelection() }
+        findViewById<View>(R.id.btnBatchAll).setOnClickListener {
+            selectedVps.clear()
+            selectedVps.addAll(allRows.filterIsInstance<ListRow.FileRow>().map { vpathOf(it.e) })
+            renderSelection()
+        }
+        findViewById<View>(R.id.btnBatchMore).setOnClickListener {
+            val picked = selectedEntries()
+            if (picked.isEmpty()) toast("请先选择文件") else showBatchActions(picked)
+        }
 
         mediaAdapter = MediaGridAdapter({ vp -> client.thumbUrl(vp) }, ::onMediaOpen)
         mediaFolderAdapter = MediaFolderAdapter(
@@ -262,7 +290,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnRefresh).setOnClickListener { connectAndLoad(silent = true) }
         findViewById<View>(R.id.btnMenu).setOnClickListener { showTopMenu(it) }
         findViewById<View>(R.id.fabUpload).setOnClickListener {
-            if (curPath.isEmpty()) toast("先进入一个存储库") else pickFile.launch("*/*")
+            if (curPath.isEmpty()) toast("先进入一个存储库") else pickFile.launch(arrayOf("*/*"))
         }
 
         (findViewById<MaterialButtonToggleGroup>(R.id.mediaToggle)).addOnButtonCheckedListener { _, id, checked ->
@@ -420,7 +448,7 @@ class MainActivity : AppCompatActivity() {
     private fun currentEntries(): List<Entry> =
         allRows.mapNotNull { (it as? ListRow.FileRow)?.e }
 
-    private fun vpathOf(e: Entry): String = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
+    internal fun vpathOf(e: Entry): String = e.vpath ?: (curPath.trimEnd('/') + "/" + e.name)
 
     /** 多选对话框:勾选若干条目后进入批量操作。 */
     internal fun showBatchSelect(preselect: String? = null) {
@@ -461,10 +489,34 @@ class MainActivity : AppCompatActivity() {
             sheet.row(R.drawable.ic_trash_bin, "删除", destructive = true) { confirmBatchDelete(picked) }
             sheet.row(R.drawable.ic_folder, "移动到…") { showDirPicker { dest -> batchTransfer(vps, dest, move = true) } }
             sheet.row(R.drawable.ic_folder, "复制到…") { showDirPicker { dest -> batchTransfer(vps, dest, move = false) } }
+            // 移入保险箱:只允许文件(文件夹走保险箱内「导入」),且当前库不可只读。
+            if (!currentLibReadOnly() && picked.any { !it.isDir }) {
+                sheet.row(R.drawable.ic_lock, "移入保险箱") { confirmBatchVault(picked.filter { !it.isDir }) }
+            }
+        }
+        // M27:批量媒体库排除(仅管理员)
+        if (ServerConfig.sessionRole == "admin") {
+            sheet.row(R.drawable.ic_eye_off, "不在媒体库展示") { batchMediaHide(vps, hidden = true) }
+            sheet.row(R.drawable.ic_eye_off, "恢复媒体库展示") { batchMediaHide(vps, hidden = false) }
         }
         sheet.row(R.drawable.ic_download, "加入离线缓存") { batchOffline(picked) }
         sheet.tonal("取消") { sheet.dismiss() }
         sheet.show()
+    }
+
+    /** 批量切换媒体库排除。 */
+    private fun batchMediaHide(vps: List<String>, hidden: Boolean) {
+        lifecycleScope.launch {
+            var ok = 0
+            var fail = 0
+            for (vp in vps) {
+                if (withContext(Dispatchers.IO) { runCatching { client.mediaHide(vp, hidden) }.getOrDefault(false) }) ok++ else fail++
+            }
+            withContext(Dispatchers.Main) {
+                toast("已处理 $ok 项${if (fail > 0) ",失败 $fail 项" else ""}")
+                loadDir()
+            }
+        }
     }
 
     private fun confirmBatchDelete(picked: List<Entry>) {

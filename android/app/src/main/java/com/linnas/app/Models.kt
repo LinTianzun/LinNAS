@@ -8,6 +8,8 @@ data class Library(
     val path: String,
     val readOnly: Boolean = false,
     val enabled: Boolean = true,
+    /** 相对库根、正斜杠路径,不在媒体库展示(M27 MediaHide)。 */
+    val mediaHide: List<String> = emptyList(),
 )
 
 data class Entry(

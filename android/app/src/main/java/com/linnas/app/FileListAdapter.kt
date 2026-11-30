@@ -20,6 +20,14 @@ class FileListAdapter(
     private val onOpen: (ListRow) -> Unit,
     private val onMore: (ListRow, View) -> Unit,
     private val resumeLabelFor: (String) -> String? = { null },
+    /** 仅文件/目录行:返回 true 时显示「已在媒体库隐藏」徽标(M27 MediaHide)。 */
+    private val hiddenFor: ((Entry) -> Boolean)? = null,
+    /** 是否处于长按多选模式。 */
+    private val selectingFor: () -> Boolean = { false },
+    /** 该行是否已被选中。 */
+    private val selectedFor: (ListRow) -> Boolean = { false },
+    /** 长按回调:用于进入多选模式;为 null 时保留旧的拖拽行为。 */
+    private val onLongPress: ((ListRow, View) -> Unit)? = null,
 ) : RecyclerView.Adapter<FileListAdapter.VH>() {
 
     private val items = mutableListOf<ListRow>()
@@ -38,6 +46,8 @@ class FileListAdapter(
         val name: TextView = root.findViewById(R.id.fname)
         val meta: TextView = root.findViewById(R.id.fmeta)
         val more: ImageButton = root.findViewById(R.id.fmore)
+        val hide: ImageView = root.findViewById(R.id.fhide)
+        val check: ImageView = root.findViewById(R.id.fcheck)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -48,7 +58,15 @@ class FileListAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val row = items[position]
         val ctx = h.itemView.context
+        val selecting = selectingFor()
+        val checked = selecting && row is ListRow.FileRow && selectedFor(row)
+        // 复位可能残留的拖放高亮背景;多选模式下选中的行高亮
+        if (checked) h.itemView.background = ScreenUi.checkedRowBackground(ctx)
+        else h.itemView.setBackgroundResource(R.drawable.bg_card)
         h.thumb.visibility = View.GONE
+        h.hide.visibility = View.GONE
+        h.check.visibility = if (selecting && row is ListRow.FileRow) View.VISIBLE else View.GONE
+        h.check.alpha = if (checked) 1f else 0.35f
         h.icon.visibility = View.VISIBLE
         h.icon.imageTintList = ThemeColors.csl(ctx, R.attr.lPrimary)
 
@@ -64,6 +82,7 @@ class FileListAdapter(
                 val ext = e.name.substringAfterLast('.', "").lowercase()
                 h.more.visibility = View.VISIBLE
                 h.name.text = e.name
+                h.hide.visibility = if (hiddenFor?.invoke(e) == true) View.VISIBLE else View.GONE
                 if (e.isDir) {
                     h.icon.setImageResource(R.drawable.ic_folder)
                     h.meta.text = "文件夹"
@@ -91,6 +110,16 @@ class FileListAdapter(
         }
         h.itemView.setOnClickListener { onOpen(row) }
         h.more.setOnClickListener { onMore(row, it) }
+        h.more.visibility = if (selecting || row !is ListRow.FileRow) View.GONE else View.VISIBLE
+
+        if (onLongPress != null) {
+            // 长按进入多选:之后单击行即勾选/取消
+            h.itemView.isLongClickable = true
+            h.itemView.setOnLongClickListener { v -> onLongPress.invoke(row, v); true }
+        } else {
+            h.itemView.isLongClickable = false
+            h.itemView.setOnLongClickListener(null)
+        }
     }
 
     companion object {

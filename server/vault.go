@@ -573,8 +573,10 @@ func (s *Server) handleVaultDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "count": count})
 }
 
-// handleVaultImport POST /api/vault/import {vpaths:[], dest}
+// handleVaultImport POST /api/vault/import {vpaths:[], dest, async}
 // 把存储库里的文件/文件夹加密移入保险箱指定子目录(源文件随后删除)。
+// 只导入所选条目本身,不再带入它在存储库里的父目录链。
+// async=true 时立即返回 taskId,由后台队列搬运(先落明文再自动加密),进度可查询/续跑。
 func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 	vmk, ok := s.vaultRequestKey(w, r)
 	if !ok {
@@ -584,9 +586,14 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		VPaths []string `json:"vpaths"`
 		Dest   string   `json:"dest"` // 相对保险箱的目标文件夹(""=根)
+		Async  bool     `json:"async"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, 400, "请求格式错误")
+		return
+	}
+	if len(req.VPaths) == 0 {
+		writeErr(w, 400, "没有选择要导入的文件")
 		return
 	}
 	destAbs, derr := s.vaultAbs(req.Dest)
@@ -596,6 +603,13 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := os.MkdirAll(destAbs, 0o755); err != nil {
 		writeErr(w, 500, "创建目录失败")
+		return
+	}
+	if req.Async && s.vaultTasks != nil {
+		t := s.enqueueVaultImport(req.VPaths, req.Dest)
+		s.vaultTasks.add(t)
+		s.vaultTasks.start(s)
+		writeJSON(w, 200, map[string]any{"ok": true, "async": true, "taskId": t.ID, "count": len(t.Items)})
 		return
 	}
 	count := 0
@@ -612,27 +626,16 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, "源存储库为只读: "+lib.Name)
 			continue
 		}
-		// 保留原目录结构:相对该存储库根的子路径原样搬到保险箱目标目录下
-		relDir := ""
-		if rel, e := filepath.Rel(filepath.Clean(lib.Path), filepath.Dir(abs)); e == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			relDir = rel
-		}
-		targetDir := filepath.Join(destAbs, relDir)
-		if err := os.MkdirAll(targetDir, 0o755); err != nil {
-			errs = append(errs, "创建目录失败: "+err.Error())
-			continue
-		}
-		// 先取源大小:导入会删掉源文件,搬完就 stat 不到了。
+		// 只导入所选条目本身:文件直接进目标目录,文件夹保留自己的名字。
 		var srcSize int64
 		if si, serr := os.Stat(abs); serr == nil {
 			srcSize = si.Size()
 		}
-		if _, err := s.vaultImportOne(vmk, abs, targetDir); err != nil {
+		if _, err := s.vaultImportOne(vmk, abs, destAbs); err != nil {
 			errs = append(errs, "导入失败: "+err.Error())
 			continue
 		}
 		indexChanges = append(indexChanges, IndexChange{Remove: vp})
-		// 导入成功:记一条(名字保留原文件名,path 是保险箱内目标位置)。
 		s.recordVaultTransfer("import", currentUserName(r), BaseVirtual(vp), srcSize, joinRel(req.Dest, BaseVirtual(vp)))
 		count++
 	}
@@ -641,8 +644,9 @@ func (s *Server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": len(errs) == 0, "count": count, "errors": errs})
 }
 
-// handleVaultExport POST /api/vault/export {paths:[], names:[], dest}
+// handleVaultExport POST /api/vault/export {paths:[], names:[], dest, async}
 // 从保险箱解密移出到存储库(旧的明文文件原样搬出)。
+// async=true 时立即返回 taskId,由后台队列搬运并报告进度。
 func (s *Server) handleVaultExport(w http.ResponseWriter, r *http.Request) {
 	vmk, ok := s.vaultRequestKey(w, r)
 	if !ok {
@@ -653,6 +657,7 @@ func (s *Server) handleVaultExport(w http.ResponseWriter, r *http.Request) {
 		Paths []string `json:"paths"`
 		Names []string `json:"names"`
 		Dest  string   `json:"dest"`
+		Async bool     `json:"async"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, 400, "请求格式错误")
@@ -672,6 +677,17 @@ func (s *Server) handleVaultExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list := append(append([]string{}, req.Paths...), req.Names...)
+	if len(list) == 0 {
+		writeErr(w, 400, "没有选择要导出的条目")
+		return
+	}
+	if req.Async && s.vaultTasks != nil {
+		t := s.enqueueVaultExport(list, req.Dest, vmk)
+		s.vaultTasks.add(t)
+		s.vaultTasks.start(s)
+		writeJSON(w, 200, map[string]any{"ok": true, "async": true, "taskId": t.ID, "count": len(t.Items)})
+		return
+	}
 	count := 0
 	errs := []string{}
 	var indexChanges []IndexChange
@@ -694,7 +710,6 @@ func (s *Server) handleVaultExport(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		indexChanges = append(indexChanges, IndexChange{Add: VirtualPath(lib, dst)})
-		// 导出成功:按导出后的虚拟路径记一条(path 指向库内文件)。
 		s.recordVaultTransfer("export", currentUserName(r), filepath.Base(dst), srcSize, VirtualPath(lib, dst))
 		count++
 	}

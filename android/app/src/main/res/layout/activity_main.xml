@@ -242,6 +242,58 @@
                             android:textColor="?attr/lTextDim"
                             android:textSize="14sp" />
                     </LinearLayout>
+
+                    <!-- 长按文件进入多选后的底部操作条 -->
+                    <LinearLayout
+                        android:id="@+id/batchBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom"
+                        android:layout_margin="@dimen/space_2"
+                        android:background="@drawable/bg_card"
+                        android:elevation="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/space_3"
+                        android:paddingEnd="@dimen/space_1"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/batchCount"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="已选 0 项"
+                            android:textColor="?attr/lText"
+                            android:textSize="@dimen/text_sm" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnBatchAll"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:text="全选"
+                            android:textColor="?attr/lPrimary" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnBatchMore"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:text="操作"
+                            android:textColor="?attr/lPrimary" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnBatchCancel"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:text="取消"
+                            android:textColor="?attr/lTextDim" />
+                    </LinearLayout>
                 </FrameLayout>
             </LinearLayout>
 

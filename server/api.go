@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/webdav"
@@ -51,6 +52,14 @@ type Server struct {
 	thumbs *thumbGen
 	// jobs 统一后台任务框架(S3):单飞键 + context 取消 + 进度快照 + 最近结果持久化。
 	jobs *JobManager
+	// vaultTasks 保险箱异步任务队列(导入/导出/批量),持久化到 DataDir/vault-tasks.json。
+	vaultTasks *vaultTaskManager
+	// vaultEncryptCh 自动加密后台 worker 的信号通道(cap 1 有缓冲)。
+	vaultEncryptCh chan struct{}
+	// vaultEncryptOnce 保证自动加密后台 worker 只启动一次。
+	vaultEncryptOnce sync.Once
+	// vaultRoot 启动时解析出的保险箱实际目录。
+	vaultRoot string
 }
 
 // NewServer creates the HTTP mux with all routes registered.
@@ -75,6 +84,9 @@ func NewServer(cfg *Config) *Server {
 		vaultTransfers: newVaultTransferStore(cfg.DataDir),
 		io:             newIOLimiter(cfg.IOConcurrency),
 		thumbs:         newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),
+		vaultTasks:     newVaultTaskManager(cfg.DataDir),
+		vaultEncryptCh: make(chan struct{}, 1),
+		vaultRoot:      resolveVaultDir(cfg),
 	}
 	// 统一后台任务框架(S3):每个 kind 独立持久化,保留最近 20 条结果。
 	s.jobs = NewJobManager(nil)

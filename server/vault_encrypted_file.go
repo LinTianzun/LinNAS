@@ -207,7 +207,7 @@ func writeEncryptedStreamNamed(dstPath string, src io.Reader, mk []byte, display
 		Name:       nameEnc,
 		NameNonce:  nameNonce,
 	}
-	if _, err := writeLvaultHeaderFixed(f, h); err != nil {
+	if _, err := writeLvaultHeaderFixed(f, h, lvaultHeaderReserve); err != nil {
 		return 0, err
 	}
 	if err := f.Sync(); err != nil {

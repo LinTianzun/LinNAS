@@ -613,9 +613,9 @@ func TestVaultImport(t *testing.T) {
 		t.Fatalf("import response = %+v, want ok=true count=2 no errors", resp)
 	}
 
-	// 保留了相对存储库根的目录结构;导入后落盘为加密容器
+	// 只导入所选条目本身,不再带入它在存储库里的父目录链;导入后落盘为加密容器
 	for _, tc := range []struct{ rel, want string }{
-		{"imp/a/b.txt", "nested"},
+		{"imp/b.txt", "nested"},
 		{"imp/top.txt", "topdata"},
 	} {
 		encPath, isEnc := vaultTestDiskPath(t, s, vaultTestKey(t, tok), tc.rel)

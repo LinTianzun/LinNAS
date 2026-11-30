@@ -13,6 +13,10 @@ class FileGridAdapter(
     private val thumbUrlFor: (String) -> String,
     private val onOpen: (ListRow) -> Unit,
     private val onMore: (ListRow, View) -> Unit,
+    private val hiddenFor: ((Entry) -> Boolean)? = null,
+    private val selectingFor: () -> Boolean = { false },
+    private val selectedFor: (ListRow) -> Boolean = { false },
+    private val onLongPress: ((ListRow, View) -> Unit)? = null,
 ) : RecyclerView.Adapter<FileGridAdapter.VH>() {
 
     private val items = mutableListOf<ListRow>()
@@ -26,6 +30,8 @@ class FileGridAdapter(
     class VH(root: View) : RecyclerView.ViewHolder(root) {
         val thumb: ImageView = root.findViewById(R.id.mthumb)
         val name: TextView = root.findViewById(R.id.mname)
+        val hide: ImageView = root.findViewById(R.id.mhide)
+        val check: ImageView = root.findViewById(R.id.mcheck)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -38,6 +44,11 @@ class FileGridAdapter(
         val ctx = h.itemView.context
         h.thumb.scaleType = ImageView.ScaleType.CENTER_CROP
         h.thumb.imageTintList = null
+        h.hide.visibility = View.GONE
+        val selecting = selectingFor()
+        val checked = selecting && row is ListRow.FileRow && selectedFor(row)
+        h.check.visibility = if (selecting && row is ListRow.FileRow) View.VISIBLE else View.GONE
+        h.check.alpha = if (checked) 1f else 0.35f
         when (row) {
             is ListRow.Lib -> {
                 h.name.text = row.lib.name
@@ -49,6 +60,7 @@ class FileGridAdapter(
             is ListRow.FileRow -> {
                 val e = row.e
                 h.name.text = e.name
+                h.hide.visibility = if (hiddenFor?.invoke(e) == true) View.VISIBLE else View.GONE
                 val ext = e.name.substringAfterLast('.', "").lowercase()
                 val fullVpath = e.vpath ?: if (basePath.isNotEmpty()) "$basePath/${e.name}" else ""
                 if (!e.isDir && (ext in FileListAdapter.VIDEO || ext in FileListAdapter.IMAGE) && fullVpath.isNotEmpty()) {
@@ -69,6 +81,10 @@ class FileGridAdapter(
             }
         }
         h.itemView.setOnClickListener { onOpen(row) }
-        h.itemView.setOnLongClickListener { onMore(row, it); true }
+        if (onLongPress != null) {
+            h.itemView.setOnLongClickListener { v -> onLongPress.invoke(row, v); true }
+        } else {
+            h.itemView.setOnLongClickListener { onMore(row, it); true }
+        }
     }
 }

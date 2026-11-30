@@ -142,6 +142,13 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "POST", Pattern: "/api/vault/import", Handler: s.handleVaultImport, Role: roleUser},
 		{Method: "POST", Pattern: "/api/vault/export", Handler: s.handleVaultExport, Role: roleUser},
 		{Method: "POST", Pattern: "/api/vault/migrate", Handler: s.handleVaultMigrate, Role: roleUser},
+		{Method: "GET", Pattern: "/api/vault/tasks", Handler: s.handleVaultTaskList, Role: roleAny},
+		{Method: "GET", Pattern: "/api/vault/task", Handler: s.handleVaultTaskGet, Role: roleAny},
+		{Method: "POST", Pattern: "/api/vault/rename", Handler: s.handleVaultRename, Role: roleUser},
+		{Method: "POST", Pattern: "/api/vault/move", Handler: s.handleVaultMove, Role: roleUser},
+		{Method: "POST", Pattern: "/api/vault/copy", Handler: s.handleVaultCopy, Role: roleUser},
+		{Method: "POST", Pattern: "/api/vault/info", Handler: s.handleVaultInfo, Role: roleUser},
+		{Method: "GET", Pattern: "/api/vault/zip", Handler: s.handleVaultZip, Role: roleAny},
 		// 保险箱专属传输记录(上传/下载/导入/导出),与普通操作日志分离
 		{Method: "GET", Pattern: "/api/vault/transfers", Handler: s.handleVaultTransfers, Role: roleAny},
 

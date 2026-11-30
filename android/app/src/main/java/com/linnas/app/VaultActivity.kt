@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import coil.request.CachePolicy
@@ -28,6 +30,8 @@ import com.linnas.app.transfer.TransferService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
 
 /** 保险箱:密码解锁后浏览/上传/播放/删除(AES 加密目录在服务端)。 */
 class VaultActivity : AppCompatActivity() {
@@ -42,6 +46,15 @@ class VaultActivity : AppCompatActivity() {
 
     /** 静默解锁成功后要继续的动作(上传/导入等),见 withVaultToken。 */
     private var pendingTokenAction: ((String) -> Unit)? = null
+
+    /** 多选中的保险箱相对路径(长按进入多选)。 */
+    private val vaultSelected = linkedSetOf<String>()
+    /** 当前列表的行视图,多选切换时原地更新勾选样式,避免整页重载。 */
+    private val vaultRowViews = mutableMapOf<String, View>()
+
+    private lateinit var progressBox: View
+    private lateinit var progressLabel: TextView
+    private lateinit var progressBar: LinearProgressIndicator
 
     /**
      * 保险箱上传任务表(只在内存里)。
@@ -63,7 +76,7 @@ class VaultActivity : AppCompatActivity() {
     private lateinit var unlockedPanel: View
     private lateinit var emptyView: View
 
-    private val pickFile = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val token = vt ?: return@registerForActivityResult
         if (uris.isEmpty()) return@registerForActivityResult
         lifecycleScope.launch {
@@ -104,20 +117,25 @@ class VaultActivity : AppCompatActivity() {
         lockedPanel = findViewById(R.id.vaultLocked)
         unlockedPanel = findViewById(R.id.vaultUnlocked)
         emptyView = findViewById(R.id.vaultEmpty)
+        progressBox = findViewById(R.id.vaultProgressBox)
+        progressLabel = findViewById(R.id.vaultProgressLabel)
+        progressBar = findViewById(R.id.vaultProgressBar)
 
         findViewById<View>(R.id.btnVaultBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnVaultLock).setOnClickListener { lockNow() }
         findViewById<View>(R.id.btnVaultUnlock).setOnClickListener { promptUnlock() }
         // 上传 / 导入不再要求页面已解锁:有保存的密码就静默解锁,没有才弹密码框。
         findViewById<View>(R.id.btnVaultUpload).setOnClickListener {
-            withVaultToken { pickFile.launch("*/*") }
+            withVaultToken { pickFile.launch(arrayOf("*/*")) }
         }
         findViewById<View>(R.id.btnVaultImport).setOnClickListener {
-            withVaultToken { pickLibraryFile { vp -> importPath(vp) } }
+            withVaultToken { token -> pickLibraryFiles { vps -> startVaultImport(token, vps) } }
         }
         findViewById<View>(R.id.btnVaultExport).setOnClickListener {
-            toast("在文件右侧「⋯」菜单里选择「导出到…」")
+            toast("长按选中文件后点「批量操作」,或在文件右侧「⋯」菜单里选择「导出到…」")
         }
+        findViewById<View>(R.id.btnVaultSelCancel).setOnClickListener { exitVaultSelection() }
+        findViewById<View>(R.id.btnVaultSelActions).setOnClickListener { showBatchActions() }
         findViewById<View>(R.id.btnVaultMkdir).setOnClickListener {
             if (vt == null) { toast("请先解锁"); return@setOnClickListener }
             showMkdir()
@@ -584,15 +602,122 @@ class VaultActivity : AppCompatActivity() {
                     sheet.show()
                 }
                 row.setOnClickListener {
+                    if (vaultSelected.isNotEmpty()) { toggleVaultSelection(rel); return@setOnClickListener }
                     if (e.isDir) { vaultPath = rel; loadList() } else openEntry(e, rel)
                 }
+                row.setOnLongClickListener {
+                    toggleVaultSelection(rel); true
+                }
+                vaultRowViews[rel] = row
+                applyVaultRowSelection(row, rel)
                 list.addView(row)
             }
+            applyVaultSelectionBar()
+            syncActiveVaultTasks(token)
         }
     }
 
     private fun vaultJoin(dir: String, name: String) =
         if (dir.isBlank()) name else dir.trimEnd('/') + "/" + name
+
+    private fun syncActiveVaultTasks(token: String) {
+        lifecycleScope.launch {
+            val resp = try {
+                withContext(Dispatchers.IO) { client.vaultTasks(token) }
+            } catch (_: Exception) { return@launch }
+            val arr = resp.optJSONArray("tasks") ?: return@launch
+            for (i in 0 until arr.length()) {
+                val t = arr.optJSONObject(i) ?: continue
+                val st = t.optString("state")
+                if (st == "pending" || st == "running") {
+                    watchVaultTask(token, t.optString("id"))
+                    break
+                }
+            }
+        }
+    }
+
+    /** 多选状态切换;只更新现有行,不重新请求目录。 */
+    private fun toggleVaultSelection(rel: String) {
+        if (!vaultSelected.remove(rel)) vaultSelected.add(rel)
+        vaultRowViews[rel]?.let { applyVaultRowSelection(it, rel) }
+        applyVaultSelectionBar()
+    }
+
+    private fun applyVaultRowSelection(row: View, rel: String) {
+        val on = rel in vaultSelected
+        row.background = if (on) ScreenUi.checkedRowBackground(this) else null
+        val nameTv = row.findViewById<TextView>(R.id.fname)
+        val base = nameTv.tag?.toString() ?: nameTv.text.toString().removePrefix("✓ ")
+        nameTv.text = if (on) "✓ $base" else base
+    }
+
+    private fun applyVaultSelectionBar() {
+        findViewById<View>(R.id.vaultSelectionBar).visibility =
+            if (vaultSelected.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.vaultSelectionLabel).text = "已选 ${vaultSelected.size} 项"
+    }
+
+    private fun exitVaultSelection() {
+        vaultSelected.clear()
+        applyVaultSelectionBar()
+        loadList()
+    }
+
+    /** 多选后的批量操作:删除 / 导出 / 打包下载 / 移动 / 下载到本机。 */
+    private fun showBatchActions() {
+        val token = vt ?: return
+        val rels = vaultSelected.toList()
+        if (rels.isEmpty()) return
+        val sheet = Sheet(this, "批量操作", "已选 ${rels.size} 项")
+        sheet.row(R.drawable.ic_download, "导出到存储库…", "解密移出到媒体库") {
+            sheet.dismiss()
+            pickLibraryDir { dest -> batchExport(token, rels, dest) }
+        }
+        sheet.row(R.drawable.ic_download, "打包下载", "打包成一个 zip 保存到手机") {
+            sheet.dismiss()
+            batchZip(token, rels)
+        }
+        sheet.row(R.drawable.ic_folder, "移动到…", "在保险箱内移动到其它文件夹") {
+            sheet.dismiss()
+            showVaultDirPicker(token, rels, move = true)
+        }
+        sheet.row(R.drawable.ic_download, "下载到本机", "逐个保存到应用 Download 目录") {
+            sheet.dismiss()
+            batchDownload(token, rels)
+        }
+        sheet.row(R.drawable.ic_trash_bin, "删除", "从保险箱删除所选条目", destructive = true) {
+            sheet.dismiss()
+            confirmBatchDelete(token, rels)
+        }
+        sheet.tonal("取消") { sheet.dismiss() }
+        sheet.show()
+    }
+
+    /** 保险箱内上传/下载进度:只在本页展示。 */
+    private fun showProgress(label: String, done: Long, total: Long) {
+        runOnUiThread {
+            progressBox.visibility = View.VISIBLE
+            val pct = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
+            progressLabel.text =
+                if (total > 0) "$label · ${TransferFormat.progress(done, total)}"
+                else "$label · ${TransferFormat.size(done)}"
+            if (total > 0) {
+                progressBar.isIndeterminate = false
+                progressBar.setProgressCompat(pct, true)
+            } else {
+                progressBar.isIndeterminate = true
+            }
+        }
+    }
+
+    private fun hideProgress() {
+        runOnUiThread {
+            progressBox.visibility = View.GONE
+            progressBar.isIndeterminate = false
+            progressBar.progress = 0
+        }
+    }
 
     /** 在保险箱内新建文件夹(当前目录下)。 */
     private fun showMkdir() {
@@ -706,60 +831,468 @@ class VaultActivity : AppCompatActivity() {
         sheet.show()
     }
 
+    /** 批量导出到存储库(解密移出)。 */
+    private fun batchExport(token: String, rels: List<String>, dest: String) {
+        lifecycleScope.launch {
+            showProgress("正在导出 ${rels.size} 项…", 0, 0)
+            try {
+                val resp = withContext(Dispatchers.IO) { client.vaultExportAsync(token, rels, dest) }
+                watchVaultTask(token, resp.optString("taskId"))
+            } catch (ex: Exception) {
+                hideProgress()
+                toast("导出失败: ${ex.message}")
+            }
+        }
+    }
+
+    /** 批量下载:逐个解密后保存到 App 里选定的下载文件夹(未选则存到系统「下载/LinNas」)。 */
+    private fun batchDownload(token: String, rels: List<String>) {
+        lifecycleScope.launch {
+            val tmpDir = File(cacheDir, "vault_dl").apply { mkdirs() }
+            var ok = 0
+            var where = ""
+            for ((i, rel) in rels.withIndex()) {
+                val name = rel.substringAfterLast('/')
+                val tmp = File(tmpDir, name.replace('/', '_'))
+                try {
+                    withContext(Dispatchers.IO) {
+                        client.vaultDownload(token, rel, tmp) { done, total ->
+                            showProgress("下载 ${i + 1}/${rels.size} · $name", done, total)
+                        }
+                    }
+                    val saved = withContext(Dispatchers.IO) { DownloadSaver.save(this@VaultActivity, tmp, name) }
+                    if (saved != null) { ok++; where = saved.label }
+                } catch (_: Exception) {
+                    // 单个失败继续,最后统一提示
+                } finally {
+                    tmp.delete()
+                }
+            }
+            hideProgress()
+            vaultSelected.clear()
+            applyVaultSelectionBar()
+            toast(
+                if (ok == 0) "下载失败"
+                else "已下载 $ok/${rels.size} 个文件到「$where」"
+            )
+            loadList()
+        }
+    }
+
+    /** 批量打包下载:zip 同样保存到用户选定的下载目录。 */
+    private fun batchZip(token: String, rels: List<String>) {
+        lifecycleScope.launch {
+            val tmpDir = File(cacheDir, "vault_dl").apply { mkdirs() }
+            val zipName = "保险箱-${System.currentTimeMillis()}.zip"
+            val temp = File(tmpDir, zipName)
+            showProgress("打包下载 ${rels.size} 项", 0, 0)
+            try {
+                withContext(Dispatchers.IO) {
+                    client.vaultZip(token, rels, zipName, temp) { done, total ->
+                        showProgress("打包下载 ${rels.size} 项", done, total)
+                    }
+                }
+                val saved = withContext(Dispatchers.IO) { DownloadSaver.save(this@VaultActivity, temp, zipName) }
+                hideProgress()
+                vaultSelected.clear()
+                applyVaultSelectionBar()
+                if (saved == null) {
+                    toast("打包失败:无法写入下载目录")
+                } else {
+                    toast("已保存到「${saved.label}」")
+                    openSaved(saved)
+                }
+            } catch (ex: Exception) {
+                hideProgress()
+                toast("打包失败: ${ex.message}")
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    private fun confirmBatchDelete(token: String, rels: List<String>) {
+        val sheet = Sheet(this, "删除", "从保险箱删除所选 ${rels.size} 项?保险箱内容直接永久删除,不会进入回收站。")
+        sheet.danger("删除") {
+            sheet.dismiss()
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { client.vaultDelete(token, rels) }
+                    vaultSelected.clear()
+                    applyVaultSelectionBar()
+                    toast("已删除 ${rels.size} 项")
+                    loadList()
+                } catch (ex: Exception) { toast("删除失败: ${ex.message}") }
+            }
+        }
+        sheet.tonal("取消") { sheet.dismiss() }
+        sheet.show()
+    }
+
+    /** 保险箱内文件夹选择器:列出子文件夹,支持选根目录,确认后移动/复制。 */
+    private fun showVaultDirPicker(token: String, rels: List<String>, move: Boolean) {
+        val rel = rels.firstOrNull().orEmpty()
+        var current = vaultPath
+        val sheet = Sheet(this, if (move) "移动到…" else "复制到…", "选择保险箱内的目标文件夹")
+        val area = sheet.customArea()
+        val crumb = TextView(this).apply {
+            setTextColor(ThemeColors.textDim(this@VaultActivity))
+            textSize = 12f
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        area.addView(crumb)
+        area.addView(
+            androidx.core.widget.NestedScrollView(this).apply { addView(box) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)),
+        )
+
+        var load: (String) -> Unit = {}
+        fun addRow(label: String, target: String) {
+            box.addView(ScreenUi.row(this, R.drawable.ic_folder, label, onClick = { load(target) }))
+        }
+        load = { dir ->
+            current = dir
+            crumb.text = "位置: " + if (dir.isBlank()) "保险箱根目录" else "/$dir"
+            box.removeAllViews()
+            // 根目录永远可选:即使当前在深层目录也能一键回到根
+            addRow("保险箱根目录", "")
+            if (dir.isNotBlank()) addRow(".. 上一级", dir.substringBeforeLast('/', ""))
+            lifecycleScope.launch {
+                val entries = try {
+                    withContext(Dispatchers.IO) { client.vaultList(token, dir) }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (!sheet.isShowing() || current != dir) return@launch
+                entries.filter { it.isDir }.forEach { d -> addRow(d.name + " /", vaultJoin(dir, d.name)) }
+            }
+        }
+        sheet.primary(if (move) "移动到这里" else "复制到这里") {
+            val bad = rels.any { current == it || isDescendantPath(current, it) }
+            if (move && bad) {
+                toast("不能移动到自身或其子目录")
+                return@primary
+            }
+            sheet.dismiss()
+            lifecycleScope.launch {
+                try {
+                    val res = withContext(Dispatchers.IO) {
+                        if (move) client.vaultMove(token, rels, current)
+                        else client.vaultCopy(token, rels, current)
+                    }
+                    toastVaultResult(res, if (move) "移动" else "复制")
+                    vaultSelected.clear()
+                    applyVaultSelectionBar()
+                    loadList()
+                } catch (ex: Exception) {
+                    toast("操作失败: ${ex.message}")
+                }
+            }
+        }
+        sheet.tonal("取消") { sheet.dismiss() }
+        sheet.show()
+        load(current)
+    }
+
+    /** 路径 [path] 是否位于目录 [parent] 之下(用于阻止把文件夹移动到自身子目录)。 */
+    private fun isDescendantPath(path: String, parent: String): Boolean {
+        val p = parent.trimEnd('/')
+        return p.isNotEmpty() && path.startsWith("$p/")
+    }
+
+    /** 统一处理 move/copy 的 {ok,count,errors} 响应。 */
+    private fun toastVaultResult(res: org.json.JSONObject, verb: String) {
+        val errors = res.optJSONArray("errors")
+        val first = if (errors != null && errors.length() > 0) errors.optString(0) else ""
+        if (first.isNotBlank()) toast("${verb}失败: $first")
+        else toast("已${verb} ${res.optInt("count", 1)} 项")
+    }
+
+    /**
+     * 保险箱内下载:页内进度条 + 保存到用户选择的下载文件夹
+     * (设置里没选过时存到系统「下载/LinNas」,不再落到 App 私有目录)。
+     */
+    private fun downloadToLocal(token: String, e: VaultEntry, rel: String) {
+        lifecycleScope.launch {
+            val tmpDir = File(cacheDir, "vault_dl").apply { mkdirs() }
+            val safe = e.name.replace('/', '_').replace('\\', '_')
+            val temp = File(tmpDir, safe)
+            showProgress("下载 ${e.name}", 0, e.size)
+            try {
+                withContext(Dispatchers.IO) {
+                    client.vaultDownload(token, rel, temp) { done, total ->
+                        showProgress("下载 ${e.name}", done, if (total > 0) total else e.size)
+                    }
+                }
+                val saved = withContext(Dispatchers.IO) { DownloadSaver.save(this@VaultActivity, temp, e.name) }
+                if (saved == null) {
+                    toast("下载失败:无法写入下载目录")
+                } else {
+                    toast("已保存到「${saved.label}」")
+                    openSaved(saved)
+                }
+            } catch (ex: Exception) {
+                toast("下载失败: ${ex.message}")
+            } finally {
+                temp.delete()
+                hideProgress()
+            }
+        }
+    }
+
+    private fun openSaved(saved: DownloadSaver.Saved) {
+        try {
+            val uri = saved.uri ?: FileProvider.getUriForFile(
+                this, "$packageName.fileprovider", saved.file!!,
+            )
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, saved.mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+            // 打不开也没关系,文件已经在下载目录里
+        }
+    }
+
     // ---------- 导入 / 导出 ----------
 
     private fun importPath(vpath: String) {
-        val token = vt ?: return
+        withVaultToken { token -> startVaultImport(token, listOf(vpath)) }
+    }
+
+    private fun importPaths(vpaths: List<String>) {
+        if (vpaths.isEmpty()) return
+        withVaultToken { token -> startVaultImport(token, vpaths) }
+    }
+
+    /** 导入走服务端后台队列:立即返回 taskId,轮询进度;中断后服务端会继续。 */
+    private fun startVaultImport(token: String, vpaths: List<String>) {
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) { client.vaultImport(token, listOf(vpath), vaultPath) }
-                toast("已移入保险箱:$vpath")
-                loadList()
-            } catch (e: Exception) { toast("导入失败: ${e.message}") }
+                val resp = withContext(Dispatchers.IO) {
+                    client.vaultImportAsync(token, vpaths, vaultPath)
+                }
+                val taskId = resp.optString("taskId")
+                if (taskId.isBlank()) {
+                    // 服务端不支持异步(旧版本)时按同步结果提示
+                    val count = resp.optInt("count", vpaths.size)
+                    val fail = resp.optJSONArray("errors")?.length() ?: 0
+                    toast(if (fail > 0) "已移入 $count 项,失败 $fail 项" else "已移入 $count 项到保险箱")
+                    loadList()
+                } else {
+                    watchVaultTask(token, taskId)
+                }
+            } catch (e: Exception) {
+                hideProgress()
+                toast("导入失败: ${e.message}")
+            }
         }
+    }
+
+    /** 轮询保险箱后台任务并展示详细进度;进程被杀后服务端仍会继续,重进页面会重新同步。 */
+    private suspend fun watchVaultTask(token: String, taskId: String) {
+        if (taskId.isBlank()) { hideProgress(); return }
+        while (true) {
+            val t = try {
+                withContext(Dispatchers.IO) { client.vaultTask(token, taskId) }
+            } catch (_: Exception) {
+                hideProgress()
+                return
+            }
+            val state = t.optString("state")
+            val total = t.optLong("totalBytes", 0)
+            val done = t.optLong("doneBytes", 0)
+            val kind = if (t.optString("kind") == "export") "导出" else "导入"
+            val currentName = firstPendingTaskName(t)
+            showProgress(
+                if (currentName.isBlank()) "正在$kind" else "$kind · $currentName",
+                done, total,
+            )
+            if (state == "done" || state == "failed") {
+                hideProgress()
+                val errs = t.optJSONArray("errors")
+                val fail = errs?.length() ?: 0
+                toast(
+                    when {
+                        fail > 0 -> "${kind}完成,其中 $fail 项失败"
+                        else -> "${kind}完成"
+                    }
+                )
+                loadList()
+                return
+            }
+            kotlinx.coroutines.delay(600)
+        }
+    }
+
+    private fun firstPendingTaskName(task: org.json.JSONObject): String {
+        val items = task.optJSONArray("items") ?: return ""
+        for (i in 0 until items.length()) {
+            val it = items.optJSONObject(i) ?: continue
+            if (!it.optBoolean("done")) return it.optString("name")
+        }
+        return ""
     }
 
     private fun exportEntry(e: VaultEntry, rel: String) {
         pickLibraryDir { dest ->
             val token = vt ?: return@pickLibraryDir
             lifecycleScope.launch {
+                showProgress("正在导出 ${e.name}", 0, e.size)
                 try {
-                    withContext(Dispatchers.IO) { client.vaultExport(token, listOf(rel), dest) }
-                    toast("已导出到 $dest")
-                    loadList()
-                } catch (ex: Exception) { toast("导出失败: ${ex.message}") }
+                    val resp = withContext(Dispatchers.IO) { client.vaultExportAsync(token, listOf(rel), dest) }
+                    val id = resp.optString("taskId")
+                    if (id.isBlank()) {
+                        hideProgress()
+                        toast("已导出到 $dest")
+                        loadList()
+                    } else {
+                        watchVaultTask(token, id)
+                    }
+                } catch (ex: Exception) { hideProgress(); toast("导出失败: ${ex.message}") }
             }
         }
     }
 
-    /** 存储库文件选择:库 → 目录 → 文件(单选)。 */
-    private fun pickLibraryFile(onPick: (String) -> Unit) = pickLibrary(selectDirs = false, onDir = null, onFile = onPick)
+    private fun zipEntry(token: String, e: VaultEntry, rel: String) {
+        lifecycleScope.launch {
+            val tmpDir = File(cacheDir, "vault_dl").apply { mkdirs() }
+            val base = (if (e.isDir) e.name else e.name.substringBeforeLast('.')).ifBlank { "下载" }
+            val zipName = "$base.zip"
+            val temp = File(tmpDir, zipName.replace('/', '_').replace('\\', '_'))
+            showProgress("打包下载 ${e.name}", 0, 0)
+            try {
+                withContext(Dispatchers.IO) {
+                    client.vaultZip(token, listOf(rel), zipName, temp) { done, total ->
+                        showProgress("打包下载 ${e.name}", done, total)
+                    }
+                }
+                val saved = withContext(Dispatchers.IO) { DownloadSaver.save(this@VaultActivity, temp, zipName) }
+                if (saved == null) {
+                    toast("打包失败:无法写入下载目录")
+                } else {
+                    toast("已保存到「${saved.label}」")
+                    openSaved(saved)
+                }
+            } catch (ex: Exception) {
+                toast("打包失败: ${ex.message}")
+            } finally {
+                temp.delete()
+                hideProgress()
+            }
+        }
+    }
+
+    /** 重命名:输入框预填当前名称,成功后刷新列表。 */
+    private fun renameEntry(token: String, e: VaultEntry, rel: String) {
+        val sheet = Sheet(this, "重命名", "输入新的名称")
+        sheet.input("新名称", e.name)
+        sheet.primary("确定") {
+            val name = sheet.value()
+            if (name.isBlank()) {
+                sheet.inputView(0)?.error = "名称不能为空"
+                return@primary
+            }
+            if (name == e.name) { sheet.dismiss(); return@primary }
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { client.vaultRename(token, rel, name) }
+                    sheet.dismiss()
+                    toast("已重命名为 $name")
+                    loadList()
+                } catch (ex: Exception) {
+                    toast("重命名失败: ${ex.message}")
+                }
+            }
+        }
+        sheet.tonal("取消") { sheet.dismiss() }
+        sheet.show()
+    }
+
+    /** 更多信息:名称/路径/类型/大小(目录给文件数)/修改时间/加密状态。 */
+    private fun showVaultInfo(token: String, e: VaultEntry, rel: String) {
+        lifecycleScope.launch {
+            val info = try {
+                withContext(Dispatchers.IO) { client.vaultInfo(token, rel) }
+            } catch (ex: Exception) {
+                toast("读取详情失败: ${ex.message}")
+                return@launch
+            }
+            val name = info.optString("name").ifBlank { e.name }
+            val isDir = info.optBoolean("isDir", e.isDir)
+            val modTime = info.optLong("modTime", e.modTime)
+            val sheet = Sheet(this@VaultActivity, name, if (isDir) "文件夹详情" else "文件详情")
+            sheet.section("文件")
+            sheet.keyValue("名称", name)
+            sheet.keyValue("路径", info.optString("path").ifBlank { rel }, mono = true)
+            sheet.keyValue(
+                "类型",
+                if (isDir) "文件夹"
+                else info.optString("kind").ifBlank {
+                    e.name.substringAfterLast('.', "").ifBlank { "文件" }
+                },
+            )
+            if (!isDir) sheet.keyValue("大小", FileListAdapter.fmtSize(info.optLong("size", e.size)))
+            if (modTime > 0) sheet.keyValue("修改时间", FileListAdapter.fmtDate(modTime))
+            if (isDir) sheet.keyValue("包含", "${info.optInt("fileCount", 0)} 个文件")
+            sheet.keyValue(
+                "存储",
+                if (info.optBoolean("encrypted")) "保险箱加密" else "历史明文(未加密)",
+            )
+            sheet.tonal("关闭") { sheet.dismiss() }
+            sheet.show()
+        }
+    }
+
+    /** 存储库文件选择:库 → 目录 → 勾选多个文件(可整夹)。 */
+    private fun pickLibraryFiles(onPick: (List<String>) -> Unit) =
+        pickLibrary(selectDirs = false, onDir = null, onFiles = onPick)
 
     /** 存储库目录选择:库 → 目录。 */
-    private fun pickLibraryDir(onPick: (String) -> Unit) = pickLibrary(selectDirs = true, onDir = onPick, onFile = null)
+    private fun pickLibraryDir(onPick: (String) -> Unit) =
+        pickLibrary(selectDirs = true, onDir = onPick, onFiles = null)
 
-    private fun pickLibrary(selectDirs: Boolean, onDir: ((String) -> Unit)?, onFile: ((String) -> Unit)?) {
+    private fun pickLibrary(selectDirs: Boolean, onDir: ((String) -> Unit)?, onFiles: ((List<String>) -> Unit)?) {
         // 目录浏览需要原地刷新 + 自定义内容,用 Sheet 的持久容器承载
         val sheet = Sheet(this, if (selectDirs) "选择导出目录" else "选择要导入的文件")
         val area = sheet.customArea()
         val crumb = TextView(this).apply { setTextColor(ThemeColors.textDim(this@VaultActivity)); textSize = 12f }
+        val pickedLabel = TextView(this).apply {
+            setTextColor(ThemeColors.textDim(this@VaultActivity)); textSize = 12f
+            text = "已选 0 项(文件或文件夹;长按文件夹可整体选中)"
+        }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = android.widget.ScrollView(this).apply { addView(box) }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply { addView(box) }
         area.addView(crumb)
+        if (!selectDirs) area.addView(pickedLabel)
         area.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)))
+        val picked = linkedSetOf<String>()
+        fun refreshPicked() { pickedLabel.text = "已选 ${picked.size} 项(文件或文件夹)" }
+        fun togglePick(path: String, label: String, tv: TextView) {
+            if (!picked.remove(path)) picked.add(path)
+            val on = path in picked
+            tv.text = (if (on) "✓ " else "") + label
+            tv.setTextColor(
+                if (on) ThemeColors.primary(this@VaultActivity)
+                else ThemeColors.text(this@VaultActivity)
+            )
+            refreshPicked()
+        }
 
-        // 目录选择用「选这里」;文件选择用「关闭」(点文件本身即选中并关闭)
         if (selectDirs) {
             sheet.primary("选这里") {
                 if (currentPath.isNotEmpty()) { sheet.dismiss(); onDir?.invoke(currentPath) }
                 else toast("先进入一个目录")
             }
         } else {
-            sheet.primary("关闭") { sheet.dismiss() }
+            sheet.primary("导入所选") {
+                if (picked.isEmpty()) toast("请先勾选文件或文件夹")
+                else { sheet.dismiss(); onFiles?.invoke(picked.toList()) }
+            }
         }
         sheet.tonal("取消") { sheet.dismiss() }
 
-        fun row(label: String, isDir: Boolean, onClick: () -> Unit) {
+        fun row(label: String, isDir: Boolean, onClick: (() -> Unit)? = null): TextView {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -770,7 +1303,7 @@ class VaultActivity : AppCompatActivity() {
                 val ta = theme.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
                 background = ta.getDrawable(0)
                 ta.recycle()
-                setOnClickListener { onClick() }
+                if (onClick != null) setOnClickListener { onClick() }
             }
             val ic = ImageView(this).apply {
                 setImageResource(if (isDir) R.drawable.ic_folder else R.drawable.ic_file)
@@ -787,6 +1320,7 @@ class VaultActivity : AppCompatActivity() {
             }
             item.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             box.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            return tv
         }
         fun load(vp: String) {
             currentPath = vp
@@ -800,12 +1334,32 @@ class VaultActivity : AppCompatActivity() {
                 return
             }
             row(".. 返回上级", true) { load(if (vp.count { it == '/' } <= 1) "" else vp.substringBeforeLast('/')) }
+            if (!selectDirs) {
+                // 允许把「当前文件夹」作为一个整体导入(不展开、不带父目录链)
+                val selfName = vp.substringAfterLast('/').ifBlank { "当前文件夹" }
+                var selfTv: TextView? = null
+                selfTv = row("选择当前文件夹:$selfName", true) {
+                    selfTv?.let { togglePick(vp, "选择当前文件夹:$selfName", it) }
+                }
+            }
             lifecycleScope.launch {
                 val resp = try { withContext(Dispatchers.IO) { client.ls(vp) } } catch (_: Exception) { null }
                 resp?.entries?.forEach { e ->
                     val child = vp.trimEnd('/') + "/" + e.name
-                    if (e.isDir) row(e.name, true) { load(child) }
-                    else if (!selectDirs) row(e.name, false) { sheet.dismiss(); onFile?.invoke(child) }
+                    if (e.isDir) {
+                        val tv = row(e.name, true) { load(child) }
+                        if (!selectDirs) {
+                            // 长按文件夹 = 把整个文件夹加入导入列表
+                            tv.isLongClickable = true
+                            tv.setOnLongClickListener {
+                                togglePick(child, e.name, tv)
+                                true
+                            }
+                        }
+                    } else if (!selectDirs) {
+                        val tv = row(e.name, false)
+                        tv.setOnClickListener { togglePick(child, e.name, tv) }
+                    }
                 }
             }
         }

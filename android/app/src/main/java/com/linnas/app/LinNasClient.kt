@@ -306,10 +306,15 @@ class LinNasClient {
     // API / 播放 / 上传不持有磁盘缓存；图片缓存只由 Coil 的 LinNasHttp 提供。
     // 统一上报 App UA + 稳定 X-Device-Id / X-Device-Name,供「设备管理」识别机型与归并设备。
     private val http = OkHttpClient.Builder()
+        .addInterceptor(deviceIdentityInterceptor())
+        // 多文件并行上传时允许多条连接同时打同一台服务器(默认每主机 5 条)。
+        .dispatcher(okhttp3.Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        })
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
-        .addInterceptor(deviceIdentityInterceptor())
         .build()
 
     /** 媒体/直链类 URL 用查询参数带令牌:优先多用户会话 token,否则 PC 口令。 */
@@ -412,9 +417,13 @@ class LinNasClient {
         val arr = JSONArray(get("/api/libs"))
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val hideArr = o.optJSONArray("mediaHide")
+            val hide = if (hideArr == null) emptyList()
+            else (0 until hideArr.length()).mapNotNull { j -> hideArr.optString(j).takeIf { it.isNotBlank() } }
             Library(
                 o.getString("id"), o.getString("name"), o.getString("path"),
                 o.optBoolean("readOnly"), o.optBoolean("enabled", true),
+                hide,
             )
         }
     } catch (_: Exception) {
@@ -489,6 +498,14 @@ class LinNasClient {
     }
 
     // ---- 移动 / 复制 / 设置 / 设备 / 保险箱 ----
+
+    /** POST /api/libs/media-hide {vpath,hidden} → 切换「不在媒体库展示」;成功返回 true。 */
+    fun mediaHide(vpath: String, hidden: Boolean): Boolean = try {
+        JSONObject(post("/api/libs/media-hide",
+            JSONObject().put("vpath", vpath).put("hidden", hidden).toString())).optBoolean("ok")
+    } catch (_: Exception) {
+        false
+    }
 
     fun move(vpaths: List<String>, dest: String) {
         post("/api/move", JSONObject().put("vpaths", JSONArray(vpaths)).put("dest", dest).toString())
@@ -627,18 +644,138 @@ class LinNasClient {
         post("/api/vault/delete", JSONObject().put("names", JSONArray(names)).toString(), mapOf("vt" to vt))
     }
 
-    /** 保险箱导入:把存储库里的文件/文件夹移入保险箱(dest 为保险箱内相对目录,""=根)。 */
-    fun vaultImport(vt: String, vpaths: List<String>, dest: String = "") {
-        post("/api/vault/import",
+    /** 保险箱导入:把存储库里的文件/文件夹移入保险箱(dest 为保险箱内相对目录,""=根),返回 {ok,count,errors}。 */
+    fun vaultImport(vt: String, vpaths: List<String>, dest: String = ""): JSONObject =
+        JSONObject(post("/api/vault/import",
             JSONObject().put("vpaths", JSONArray(vpaths)).put("dest", dest).toString(),
-            mapOf("vt" to vt))
-    }
+            mapOf("vt" to vt)))
 
     /** 保险箱导出:移出到存储库目录(dest 为虚拟路径)。 */
     fun vaultExport(vt: String, names: List<String>, dest: String) {
         post("/api/vault/export",
             JSONObject().put("names", JSONArray(names)).put("dest", dest).toString(),
             mapOf("vt" to vt))
+    }
+
+    /** 异步导入:服务端先快速搬入,再后台加密;返回 {taskId,count}。 */
+    fun vaultImportAsync(vt: String, vpaths: List<String>, dest: String = ""): JSONObject =
+        JSONObject(post("/api/vault/import",
+            JSONObject().put("vpaths", JSONArray(vpaths)).put("dest", dest).put("async", true).toString(),
+            mapOf("vt" to vt)))
+
+    /** 异步导出:后台解密搬运并持久化进度;返回 {taskId,count}。 */
+    fun vaultExportAsync(vt: String, paths: List<String>, dest: String): JSONObject =
+        JSONObject(post("/api/vault/export",
+            JSONObject().put("paths", JSONArray(paths)).put("dest", dest).put("async", true).toString(),
+            mapOf("vt" to vt)))
+
+    /** 查询单个保险箱后台任务进度。 */
+    fun vaultTask(vt: String, id: String): JSONObject =
+        JSONObject(get("/api/vault/task", mapOf("vt" to vt, "id" to id)))
+
+    /** 查询保险箱所有后台任务(重启/中断后可继续显示)。 */
+    fun vaultTasks(vt: String): JSONObject =
+        JSONObject(get("/api/vault/tasks", mapOf("vt" to vt)))
+
+    /** POST /api/vault/rename {path,newName} → 重命名保险箱内的文件/文件夹。 */
+    fun vaultRename(vt: String, path: String, newName: String) {
+        post("/api/vault/rename",
+            JSONObject().put("path", path).put("newName", newName).toString(),
+            mapOf("vt" to vt))
+    }
+
+    /** POST /api/vault/move {paths,dest} → {ok,count,errors}(dest 为保险箱内相对目录,""=根)。 */
+    fun vaultMove(vt: String, paths: List<String>, dest: String): JSONObject =
+        JSONObject(post("/api/vault/move",
+            JSONObject().put("paths", JSONArray(paths)).put("dest", dest).toString(),
+            mapOf("vt" to vt)))
+
+    /** POST /api/vault/copy {paths,dest} → {ok,count,errors}。 */
+    fun vaultCopy(vt: String, paths: List<String>, dest: String): JSONObject =
+        JSONObject(post("/api/vault/copy",
+            JSONObject().put("paths", JSONArray(paths)).put("dest", dest).toString(),
+            mapOf("vt" to vt)))
+
+    /** POST /api/vault/info {path} → 单个条目详情(name/path/size/modTime/isDir/encrypted/kind/fileCount)。 */
+    fun vaultInfo(vt: String, path: String): JSONObject =
+        JSONObject(post("/api/vault/info",
+            JSONObject().put("path", path).toString(),
+            mapOf("vt" to vt)))
+
+    /**
+     * 保险箱下载:直接流式写到目标文件并回报进度。
+     * 不走系统 DownloadManager / 传输页,避免保险箱记录出现在普通下载列表里。
+     */
+    fun vaultDownload(
+        vt: String,
+        path: String,
+        dest: java.io.File,
+        onProgress: (done: Long, total: Long) -> Unit = { _, _ -> },
+    ) {
+        val req = Request.Builder()
+            .url(url("/api/vault/raw", buildMap { put("vt", vt); put("path", path); put("dl", "1") }))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw ApiException(parseErr(resp.body?.string() ?: "", resp.code))
+            }
+            val body = resp.body ?: throw ApiException("响应为空")
+            val total = body.contentLength()
+            dest.parentFile?.mkdirs()
+            body.byteStream().use { input ->
+                java.io.FileOutputStream(dest).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        onProgress(done, total)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 保险箱打包下载:服务端边解密边打包成 zip,直接流式写到目标文件并回报进度。
+     */
+    fun vaultZip(
+        vt: String,
+        paths: List<String>,
+        name: String,
+        dest: java.io.File,
+        onProgress: (done: Long, total: Long) -> Unit = { _, _ -> },
+    ) {
+        val req = Request.Builder()
+            .url(url("/api/vault/zip", buildMap {
+                put("vt", vt)
+                put("paths", paths.joinToString(","))
+                if (name.isNotBlank()) put("name", name)
+            }))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw ApiException(parseErr(resp.body?.string() ?: "", resp.code))
+            }
+            val body = resp.body ?: throw ApiException("响应为空")
+            val total = body.contentLength()
+            dest.parentFile?.mkdirs()
+            body.byteStream().use { input ->
+                java.io.FileOutputStream(dest).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        onProgress(done, total)
+                    }
+                }
+            }
+        }
     }
 
     // ---- 服务器文件系统目录(添加存储库用) ----
