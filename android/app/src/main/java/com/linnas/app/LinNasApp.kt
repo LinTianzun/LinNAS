@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Intent
 import android.os.Bundle
 import coil.Coil
+import com.linnas.app.upload.UploadService
 import java.io.PrintWriter
 import java.io.StringWriter
 
@@ -24,6 +25,9 @@ class LinNasApp : Application() {
         Prefs.init(applicationContext)
         LinNasHttp.init(applicationContext)
         LinNasHttp.imageLoader()?.let(Coil::setImageLoader)
+
+        // 恢复上次未完成的上传(进程被杀/重启后,传输页仍能看到并继续)。
+        UploadService.restore()
 
         // 保险箱免密的「App 是否退出」判定:只有所有 Activity 都停止(开始归零)时
         // 才算退到后台,这样从保险箱跳到播放器/文件选择器再返回不会误判成退出 App。

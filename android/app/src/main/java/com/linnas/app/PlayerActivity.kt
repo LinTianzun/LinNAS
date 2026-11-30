@@ -38,7 +38,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -51,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
@@ -69,6 +77,44 @@ import kotlin.math.abs
  * 面板:倍速(0.5~2.0)、字幕(关 + 各轨)、睡眠定时、选集抽屉。
  * 保留:画中画、续播记忆、自动连播、离线优先、字幕(VTT)。
  */
+/**
+ * 512MB 本地播放缓存(SimpleCache + CacheDataSource)。
+ *
+ * 局域网视频「边下边播」,已看片段在[5..20s]内可直接读本地,拖回/重播不再重新拉流;
+ * cacheKey 去掉 token 等会变的查询参数,重新登录/换会话仍命中同一视频。
+ * 进程生命周期内单例,Activity 之间共享同一缓存目录与上限。
+ */
+object VideoCacheStore {
+    private const val MAX_BYTES = 512L * 1024 * 1024 // 512MB
+
+    @Volatile
+    private var cache: SimpleCache? = null
+
+    /** 生成缓存 key:只保留 vpath 与 t(起播位置),去掉 token 等易变参数。本地文件用路径做 key(读盘,不占缓存)。 */
+    fun keyOf(url: String): String {
+        if (url.startsWith("file:")) return url
+        return try {
+            val uri = android.net.Uri.parse(url)
+            val vpath = uri.getQueryParameter("vpath") ?: uri.path ?: url
+            val t = uri.getQueryParameter("t") ?: ""
+            vpath + (if (t.isNotEmpty()) "|t=$t" else "")
+        } catch (_: Exception) { url }
+    }
+
+    fun get(context: Context): SimpleCache {
+        cache?.let { return it }
+        synchronized(this) {
+            cache?.let { return it }
+            val dir = File(context.cacheDir, "media_cache").apply { mkdirs() }
+            val db = StandaloneDatabaseProvider(context)
+            val evictor = LeastRecentlyUsedCacheEvictor(MAX_BYTES)
+            val c = SimpleCache(dir, evictor, db)
+            cache = c
+            return c
+        }
+    }
+}
+
 class PlayerActivity : AppCompatActivity() {
 
     companion object {
@@ -145,6 +191,11 @@ class PlayerActivity : AppCompatActivity() {
     private var subtitleUrl: String? = null
     private var currentMediaUrl = ""
     private var currentSubtitleUrl: String? = null
+
+    /** 播放失败自动兜底等级:0=原地重试 1=本地缓存改在线 2=直连改强制转码。 */
+    private var fallbackLevel = 0
+    private var autoFallbackDone = false
+    private var lastErrorCode = -1
     private var locked = false
     private var shouldRestorePlay = true
     private var userSeeking = false
@@ -247,6 +298,9 @@ class PlayerActivity : AppCompatActivity() {
         subtitleUrl = intent.getStringExtra(EXTRA_SUB)
         currentMediaUrl = url
         currentSubtitleUrl = subtitleUrl
+        fallbackLevel = 0
+        autoFallbackDone = false
+        lastErrorCode = -1
 
         // 视图绑定
         view = findViewById(R.id.player_view)
@@ -317,8 +371,19 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        // 构建播放器
-        val p = ExoPlayer.Builder(this).build()
+        // 构建播放器(带 512MB 本地缓存)
+        val p = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    CacheDataSource.Factory()
+                        .setCache(VideoCacheStore.get(this))
+                        .setCacheKeyFactory { spec -> VideoCacheStore.keyOf(spec.uri.toString()) }                        .setUpstreamDataSourceFactory(
+                            DefaultDataSource.Factory(this, DefaultHttpDataSource.Factory())
+                        )
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                )
+            )
+            .build()
         player = p
         view.player = p
         p.setAudioAttributes(
@@ -336,6 +401,33 @@ class PlayerActivity : AppCompatActivity() {
 
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // 自动兜底:先原地重试一次,再逐级降级(本地缓存→在线直连→强制转码)
+                val hadError = lastErrorCode != -1
+                lastErrorCode = error.errorCode
+                val pos = p.currentPosition.coerceAtLeast(0)
+                if (!autoFallbackDone && fallbackLevel == 0) {
+                    fallbackLevel = 1
+                    autoFallbackDone = true
+                    toast("网络波动，正在自动重试…")
+                    p.setMediaItem(buildMediaItem(currentMediaUrl, currentSubtitleUrl), pos)
+                    p.prepare()
+                    p.playWhenReady = true
+                    return
+                }
+                // 缓存读取失败但非本地文件时,改为直接在线流(绕过缓存)
+                if (!autoFallbackDone && fallbackLevel == 1 && !currentMediaUrl.startsWith("file:")) {
+                    fallbackLevel = 2
+                    autoFallbackDone = true
+                    toast("缓存不可用，已切换在线播放")
+                    val direct = onlineStreamUrlFor(currentMediaUrl)
+                    if (direct != null && direct != currentMediaUrl) {
+                        currentMediaUrl = direct
+                        p.setMediaItem(buildMediaItem(direct, currentSubtitleUrl), pos)
+                        p.prepare()
+                        p.playWhenReady = true
+                        return
+                    }
+                }
                 showPlaybackError(error)
             }
 
@@ -587,6 +679,16 @@ class PlayerActivity : AppCompatActivity() {
         })
     }
 
+    /** 根据当前 media url 得到「直接在线流」(绕过缓存)。返回 null 表示无从降级。 */
+    private fun onlineStreamUrlFor(url: String): String? {
+        // 本地缓存文件:无法降级
+        if (url.startsWith("file:")) return null
+        val vpath = playbackKey
+        if (vpath.isBlank()) return null
+        val ext = vpath.substringAfterLast('.', "").lowercase()
+        return if (ext in TRANS_CODE) client.streamUrl(vpath) else client.rawUrl(vpath)
+    }
+
     private fun buildMediaItem(url: String, sub: String?): MediaItem {
         val builder = MediaItem.Builder().setUri(url)
         sub?.let {
@@ -666,6 +768,9 @@ class PlayerActivity : AppCompatActivity() {
             }
             currentMediaUrl = url
             currentSubtitleUrl = sub
+            fallbackLevel = 0
+            autoFallbackDone = false
+            lastErrorCode = -1
             subTracks.clear()
             p.setMediaItem(buildMediaItem(url, sub))
             p.prepare()

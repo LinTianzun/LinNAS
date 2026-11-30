@@ -18,6 +18,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -31,11 +35,32 @@ import com.linnas.app.UiPrefs
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicIntegerArray
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+/** 单文件分段下载:从 total 字节切成 parts 段连续区间,供多连接并行拉取。 */
+internal fun splitDownloadRanges(total: Long, parts: Int): List<LongRange> {
+    if (total <= 0 || parts <= 0) return emptyList()
+    val n = minOf(parts.toLong(), total).toInt()
+    val base = total / n
+    var extra = total % n
+    var start = 0L
+    return (0 until n).map {
+        val len = base + if (extra > 0) 1 else 0
+        if (extra > 0) extra--
+        val range = start..(start + len - 1)
+        start += len
+        range
+    }
+}
 
 /** 离线下载调度:使用唯一 WorkManager 任务避免重复缓存同一文件。 */
 object OfflineDownloader {
@@ -177,6 +202,12 @@ class OfflineDownloadWorker(
 
         private const val CHANNEL_ID = "offline_dl"
         private const val NOTIFICATION_ID_BASE = 2000
+
+        /** 单文件达到该大小且无历史进度时,用多连接分段下载。 */
+        private const val PARALLEL_MIN_BYTES = 64L * 1024 * 1024
+
+        /** 分段连接数;TransferHttp 每 host 上限 4,留一路给列表/缩略图。 */
+        private const val PARALLEL_CONNECTIONS = 3
     }
 
     // 复用全局客户端(见 transfer/TransferService.kt 的 TransferHttp),避免每个缓存任务各建连接池
@@ -272,6 +303,12 @@ class OfflineDownloadWorker(
             if (availableBytes < declaredSize - existing) throw IOException("手机存储空间不足")
         }
 
+        // 大文件且没有历史进度:3 路 Range 并行拉取,写同一个稀疏文件的不同区间。
+        if (existing == 0L && declaredSize >= PARALLEL_MIN_BYTES) {
+            downloadRanges(vpath, name, declaredSize, oldItem, part, taskId)
+            return
+        }
+
         val request = Request.Builder()
             .url(LinNasClient().rawUrl(vpath, true))
             .apply {
@@ -335,39 +372,176 @@ class OfflineDownloadWorker(
                 if (!plan.isFinalRange) {
                     throw IOException("服务器仅返回部分内容，可继续重试")
                 }
-                val finalSize = part.length()
-                if (total > 0 && finalSize != total) {
-                    throw IOException("文件大小校验失败: 预期 $total 字节,实际 $finalSize 字节")
-                }
-                coroutineContext.ensureActive()
-                val target = OfflineStore.fileFor(applicationContext, vpath)
-                try {
-                    android.system.Os.rename(part.absolutePath, target.absolutePath)
-                } catch (e: android.system.ErrnoException) {
-                    throw IOException("无法安全完成离线缓存: ${e.message}", e)
-                }
-                // v1.8.1:缓存等同下载 —— 若用户选了下载目录,把成品同步一份过去(可在「文件」里找到)
-                val savedUri = copyToDownloadTree(target, name)
-                val saved = OfflineStore.updateIfStatus(
-                    applicationContext,
-                    OfflineStore.Item(
-                        vpath = vpath,
-                        name = name,
-                        size = finalSize,
-                        bytes = finalSize,
-                        status = OfflineStore.ST_DONE,
-                        speedBps = 0,
-                        savedUri = savedUri,
-                    ),
-                    OfflineStore.ST_DOWNLOADING,
-                    taskId,
-                )
-                if (!saved) {
-                    target.delete()
-                    throw CancellationException("下载任务已取消")
-                }
-                updateNotification(name, 100, ongoing = false)
+                finishDownload(part, vpath, name, total, taskId)
         }
+    }
+
+    /**
+     * 大文件多连接下载:按 [PARALLEL_CONNECTIONS] 切成连续区间,每个连接请求一个 Range,
+     * 通过 FileChannel 的定位写并发落到同一个 .part 文件。
+     * 只在「无历史进度」时启用;中途失败会删除半成品,重试从 0 开始。
+     */
+    private suspend fun downloadRanges(
+        vpath: String,
+        name: String,
+        total: Long,
+        oldItem: OfflineStore.Item,
+        part: File,
+        taskId: String,
+    ) {
+        val ranges = splitDownloadRanges(total, PARALLEL_CONNECTIONS)
+        if (ranges.isEmpty()) throw IOException("文件大小无效，无法分段下载")
+        val received = AtomicLong(0)
+        val lastNotify = AtomicLong(0)
+        // 每段已写入字节;重试时用它回滚该段已计入的进度,避免进度超过 100%。
+        val rangeBytes = AtomicLongArray(ranges.size)
+        // 完成位图:所有段都置 1 才算完整(配合总长度校验)。
+        val completed = AtomicIntegerArray(ranges.size)
+        OfflineStore.updateIfStatus(
+            applicationContext,
+            oldItem.copy(size = total, bytes = 0, status = OfflineStore.ST_DOWNLOADING, msg = ""),
+            OfflineStore.ST_DOWNLOADING,
+            taskId,
+        )
+        try {
+            RandomAccessFile(part, "rw").use { raf ->
+                raf.setLength(total)
+                coroutineScope {
+                    ranges.mapIndexed { index, range ->
+                        async(Dispatchers.IO) {
+                            var attempt = 0
+                            while (true) {
+                                try {
+                                    downloadOneRange(
+                                        vpath, total, range, raf, index,
+                                        rangeBytes, received, lastNotify, name, taskId,
+                                    )
+                                    completed.set(index, 1)
+                                    return@async
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: IOException) {
+                                    attempt++
+                                    received.addAndGet(-rangeBytes.getAndSet(index, 0))
+                                    if (attempt >= 2) throw e
+                                    delay(600)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+            if ((0 until ranges.size).any { completed.get(it) == 0 } || received.get() != total) {
+                throw IOException("分段下载总长度校验失败: 预期 $total 字节,实际 ${received.get()} 字节")
+            }
+            finishDownload(part, vpath, name, total, taskId)
+        } catch (e: Exception) {
+            // 稀疏文件无法安全续传,失败/取消后删除半成品,下次从头分段下载。
+            part.delete()
+            throw e
+        }
+    }
+
+    /** 下载单个连续区间;失败由调用方重试(重写同一区间是幂等的)。 */
+    private suspend fun downloadOneRange(
+        vpath: String,
+        total: Long,
+        range: LongRange,
+        raf: RandomAccessFile,
+        index: Int,
+        rangeBytes: AtomicLongArray,
+        received: AtomicLong,
+        lastNotify: AtomicLong,
+        name: String,
+        taskId: String,
+    ) {
+        val req = Request.Builder()
+            .url(LinNasClient().rawUrl(vpath, true))
+            .header("Range", "bytes=${range.first}-${range.last}")
+            .build()
+        http.newCall(req).awaitResponse().use { response ->
+            if (response.code == 401) throw IOException("登录已失效，请重新登录后重试")
+            if (response.code != 206) {
+                throw IOException("服务器未返回分段内容(HTTP ${response.code})")
+            }
+            val body = response.body ?: throw IOException("服务器返回空响应")
+            val contentRange = response.header("Content-Range").orEmpty()
+            val rangeStart = contentRange
+                .substringAfter("bytes", "")
+                .trim()
+                .substringBefore('-')
+                .toLongOrNull()
+            if (rangeStart != null && rangeStart != range.first) {
+                throw IOException("服务器返回的分段范围不匹配")
+            }
+            val serverTotal = contentRange.substringAfter('/', "").toLongOrNull()
+            if (serverTotal != null && serverTotal != total) {
+                throw IOException("服务器文件大小已变化，请重新下载")
+            }
+            var pos = range.first
+            val buffer = ByteArray(TransferHttp.BUFFER_SIZE)
+            body.byteStream().use { input ->
+                while (pos <= range.last) {
+                    coroutineContext.ensureActive()
+                    val want = minOf(buffer.size.toLong(), range.last - pos + 1).toInt()
+                    val n = input.read(buffer, 0, want)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    val slice = ByteBuffer.wrap(buffer, 0, n)
+                    var written = 0
+                    while (slice.hasRemaining()) {
+                        written += raf.channel.write(slice, pos + written)
+                    }
+                    pos += n
+                    rangeBytes.set(index, pos - range.first)
+                    val done = received.addAndGet(n.toLong())
+                    val now = System.currentTimeMillis()
+                    val prev = lastNotify.get()
+                    if (now - prev >= 400 && lastNotify.compareAndSet(prev, now)) {
+                        publishProgress(vpath, name, done, total, taskId)
+                    }
+                }
+            }
+            if (pos != range.last + 1) {
+                throw IOException("分段下载不完整，可重试")
+            }
+        }
+    }
+
+    /** 校验大小、改名为正式缓存并写入完成状态。 */
+    private suspend fun finishDownload(part: File, vpath: String, name: String, total: Long, taskId: String) {
+        val finalSize = part.length()
+        if (total > 0 && finalSize != total) {
+            throw IOException("文件大小校验失败: 预期 $total 字节,实际 $finalSize 字节")
+        }
+        coroutineContext.ensureActive()
+        val target = OfflineStore.fileFor(applicationContext, vpath)
+        try {
+            android.system.Os.rename(part.absolutePath, target.absolutePath)
+        } catch (e: android.system.ErrnoException) {
+            throw IOException("无法安全完成离线缓存: ${e.message}", e)
+        }
+        // v1.8.1:缓存等同下载 —— 若用户选了下载目录,把成品同步一份过去(可在「文件」里找到)
+        val savedUri = copyToDownloadTree(target, name)
+        val saved = OfflineStore.updateIfStatus(
+            applicationContext,
+            OfflineStore.Item(
+                vpath = vpath,
+                name = name,
+                size = finalSize,
+                bytes = finalSize,
+                status = OfflineStore.ST_DONE,
+                speedBps = 0,
+                savedUri = savedUri,
+            ),
+            OfflineStore.ST_DOWNLOADING,
+            taskId,
+        )
+        if (!saved) {
+            target.delete()
+            throw CancellationException("下载任务已取消")
+        }
+        updateNotification(name, 100, ongoing = false)
     }
 
     /**

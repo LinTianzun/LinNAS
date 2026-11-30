@@ -893,7 +893,9 @@ class LinNasClient {
         vpathDir: String,
         onProgress: (Long) -> Unit = {},
         control: UploadControl? = null,
-    ): String = upload(size, vpathDir, name, streamFactory, onProgress, control)
+        /** 每次分片前重新读取的限速(字节/秒);返回 0 表示不限速。 */
+        rateLimit: (() -> Long)? = null,
+    ): String = upload(size, vpathDir, name, streamFactory, onProgress, control, rateLimit)
 
     private fun upload(
         size: Long,
@@ -902,6 +904,7 @@ class LinNasClient {
         openStream: () -> InputStream,
         onProgress: (Long) -> Unit,
         control: UploadControl? = null,
+        rateLimit: (() -> Long)? = null,
     ): String {
         val init = JSONObject(
             post("/api/upload/init",
@@ -911,15 +914,8 @@ class LinNasClient {
         control?.uploadId = uploadId
         var sent = init.getLong("received")
         val chunkSize = init.getLong("chunkSize").takeIf { it > 0 } ?: (16L * 1024 * 1024)
-
-        // 分块内进度:一块 16 MiB 只在块末回调一次的话,小文件根本看不到过程
-        // (0 → 100% 一跳到底)。这里把「已确认上传的字节 + 本块已读字节」报出去,
-        // 并用 ProgressThrottle 节流,避免每 64KB 刷一次 UI。
-        val throttle = ProgressThrottle()
-        fun reportChunkProgress(readInChunk: Long) {
-            val now = System.currentTimeMillis()
-            if (throttle.shouldReport(now, sent + readInChunk)) onProgress(sent + readInChunk)
-        }
+        // 整个上传复用一块缓冲,避免每个分片都分配 ByteArray(大文件会频繁触发 GC)。
+        val buffer = ByteArray(minOf(chunkSize, size).toInt().coerceAtLeast(1))
 
         openStream().use { input ->
             // 续传:跳过已上传字节
@@ -933,16 +929,22 @@ class LinNasClient {
                 if (control != null && (control.paused || control.cancelled)) {
                     throw UploadInterrupted(control.cancelled)
                 }
-                val chunkLen = minOf(chunkSize, size - sent).toInt()
-                val buf = ByteArray(chunkLen)
+                // 每片重新读取限速:设置页调整后,正在进行的上传也会立即按新速率发送。
+                val rate = rateLimit?.invoke() ?: 0L
+                // 限速时把 16MB 分片再切成小片发送,避免「一次性 burst 16MB 再长时间等待」。
+                val piece = if (rate > 0) {
+                    minOf(chunkSize, maxOf(16L * 1024, minOf(256L * 1024, rate / 10)))
+                } else chunkSize
+                val chunkLen = minOf(piece, size - sent).toInt()
+                val pacedFrom = sent
+                val pacedAt = System.currentTimeMillis()
                 var off = 0
                 while (off < chunkLen) {
-                    val n = input.read(buf, off, chunkLen - off)
+                    val n = input.read(buffer, off, chunkLen - off)
                     if (n <= 0) throw IOException("读取文件提前结束")
                     off += n
-                    reportChunkProgress(off.toLong())
                 }
-                val body: RequestBody = buf.toRequestBody("application/octet-stream".toMediaType())
+                val body: RequestBody = buffer.toRequestBody("application/octet-stream".toMediaType(), 0, chunkLen)
                 val req = Request.Builder()
                     .url(url("/api/upload/chunk", mapOf("id" to uploadId, "offset" to sent.toString())))
                     .post(body).build()
@@ -951,6 +953,11 @@ class LinNasClient {
                     if (!resp.isSuccessful) throw ApiException(parseErr(text, resp.code))
                     sent = JSONObject(text).getLong("received")
                     onProgress(sent)
+                }
+                if (rate > 0) {
+                    val expectMs = (sent - pacedFrom) * 1000 / rate
+                    val elapsed = System.currentTimeMillis() - pacedAt
+                    if (expectMs > elapsed) Thread.sleep(expectMs - elapsed)
                 }
             }
         }

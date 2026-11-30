@@ -281,7 +281,17 @@ class TransferService : Service() {
                 runCatching { opened.close() }
 
                 val finalUri: String
-                if (treeUri.isBlank()) {
+                if (item.kind == TransferStore.KIND_VAULT) {
+                    // 保险箱下载走统一保存路径(SAF→系统下载/LinNas→回退公共/私有),
+                    // 不再落到 App 私有目录 Android/data 里找不着。通知仍用「保险箱文件」保护文件名隐私。
+                    val src = part ?: throw IOException("无法保存下载文件")
+                    val saved = com.linnas.app.DownloadSaver.save(this, src, fileName)
+                        ?: throw IOException("无法写入下载目录")
+                    finalUri = saved.uri?.toString()
+                        ?: (saved.file?.let { FileProvider.getUriForFile(this, "$packageName.fileprovider", it).toString() }
+                            ?: "")
+                    src.delete()
+                } else if (treeUri.isBlank()) {
                     val target = File(privateDir(), fileName)
                     if (target.exists()) target.delete()
                     if (!part!!.renameTo(target)) throw IOException("无法保存下载文件")
