@@ -43,6 +43,8 @@ type Server struct {
 	playback *playbackStore
 	// playlists 按账号保存音乐自定义歌单(DataDir/playlists.json)。
 	playlists *playlistStore
+	// collections 按账号保存的媒体合集(DataDir/collections.json)。
+	collections *collectionStore
 	// backupPrefs 按账号保存相册备份目录与已备份指纹(DataDir/backup_prefs.json),
 	// 重装/换机后手机端可从服务端恢复,不会退回默认目录或整库重传。
 	backupPrefs *backupPrefsStore
@@ -63,6 +65,13 @@ type Server struct {
 	vaultEncryptOnce sync.Once
 	// vaultRoot 启动时解析出的保险箱实际目录。
 	vaultRoot string
+	// space 保存对话空间的消息与附件索引(DataDir/space.db)。
+	// 首次访问时才打开,避免只用文件功能的测试也创建/占用数据库文件。
+	space     *spaceStore
+	spaceMu   sync.Mutex
+	spaceFail bool
+	// spaceEvents 向已连接的 Web / Android 推送对话空间变更(SSE)。
+	spaceEvents *spaceBroker
 }
 
 // NewServer creates the HTTP mux with all routes registered.
@@ -84,6 +93,7 @@ func NewServer(cfg *Config) *Server {
 		organize:       newOrganizeManager(cfg.DataDir),
 		playback:       newPlaybackStore(cfg.DataDir),
 		playlists:      newPlaylistStore(cfg.DataDir),
+		collections:    newCollectionStore(cfg.DataDir),
 		backupPrefs:    newBackupPrefsStore(cfg.DataDir),
 		vaultTransfers: newVaultTransferStore(cfg.DataDir),
 		io:             newIOLimiter(cfg.IOConcurrency),
@@ -91,6 +101,7 @@ func NewServer(cfg *Config) *Server {
 		vaultTasks:     newVaultTaskManager(cfg.DataDir),
 		vaultEncryptCh: make(chan struct{}, 1),
 		vaultRoot:      resolveVaultDir(cfg),
+		spaceEvents:    newSpaceBroker(),
 	}
 	// 统一后台任务框架(S3):每个 kind 独立持久化,保留最近 20 条结果。
 	s.jobs = NewJobManager(nil)

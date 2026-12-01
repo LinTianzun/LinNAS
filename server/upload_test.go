@@ -147,6 +147,10 @@ func TestConcurrentChunksForSessionSerializeOffsets(t *testing.T) {
 	if len(data) != 5 {
 		t.Fatalf("partial file length = %d, want 5", len(data))
 	}
+	// 关闭常驻 .part 句柄,否则 Windows 下 TempDir 清理会因句柄占用失败。
+	sess.mu.Lock()
+	sess.closePart()
+	sess.mu.Unlock()
 }
 
 func TestUploadChunkOverLimitRollsBackPartialData(t *testing.T) {

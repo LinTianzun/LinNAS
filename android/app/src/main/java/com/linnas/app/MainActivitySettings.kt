@@ -1,6 +1,7 @@
 package com.linnas.app
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
 import android.view.View
@@ -11,10 +12,21 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.linnas.app.backup.BackupConfig
 import com.linnas.app.backup.PhotoBackupScheduler
+import com.linnas.app.space.SpaceNotifyConfig
 import com.linnas.app.upload.UploadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// ---------- 对话空间未读角标 ----------
+
+/** 设置页「对话空间」入口角标:刷新未读数(宿主每 10 秒轮询)。 */
+internal fun MainActivity.setSpaceUnread(unread: Long) {
+    val badgeView = spaceBadge ?: return
+    val badge = spaceUnreadBadge(unread)
+    badgeView.text = badge
+    badgeView.visibility = if (badge.isEmpty()) View.GONE else View.VISIBLE
+}
 
 // ---------- 备份 ----------
 
@@ -100,6 +112,18 @@ internal fun MainActivity.setupSettings() {
     findViewById<View>(R.id.btnVault).setOnClickListener {
         startActivity(Intent(this, VaultActivity::class.java))
     }
+    findViewById<View>(R.id.btnCollections).setOnClickListener {
+        CollectionsActivity.start(this)
+    }
+    findViewById<View>(R.id.btnSpace).setOnClickListener {
+        SpaceActivity.start(this)
+    }
+    spaceBadge = findViewById(R.id.spaceBadge)
+    spaceBadge?.background = GradientDrawable().apply {
+        cornerRadius = dp(12).toFloat()
+        setColor(ThemeColors.color(this@setupSettings, R.attr.lDanger))
+    }
+    setSpaceUnread(0)
     findViewById<View>(R.id.btnTrash).setOnClickListener {
         startActivity(Intent(this, TrashActivity::class.java))
     }
@@ -159,6 +183,8 @@ internal fun MainActivity.canAdmin(): Boolean = !ServerConfig.multiUser || Serve
 internal fun MainActivity.doLogout() {
     lifecycleScope.launch {
         try { withContext(Dispatchers.IO) { client.logout() } } catch (_: Exception) { }
+        // 退出登录等于「重新开始」:对话空间通知游标一并重置,避免串号提醒。
+        SpaceNotifyConfig.reset(this@doLogout)
         ServerConfig.clearSession()
         bindSettings()
         toast("已退出登录")

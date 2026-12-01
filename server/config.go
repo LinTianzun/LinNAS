@@ -39,6 +39,12 @@ type Config struct {
 	IOConcurrency int `json:"ioConcurrency,omitempty"`
 	// ServerName 用户自定义的服务器显示名(如「客厅NAS」),空 = 默认 "LinNAS"。
 	ServerName string `json:"serverName,omitempty"`
+	// SpaceQuotaMB 每个账号的对话空间附件配额(MB),默认 10240。
+	SpaceQuotaMB int `json:"spaceQuotaMB,omitempty"`
+	// SpaceMaxFileMB 对话空间单附件上限(MB),默认 5120。
+	SpaceMaxFileMB int `json:"spaceMaxFileMB,omitempty"`
+	// SpaceRetentionDays 对话消息保留天数;0 = 不自动删除。默认 0。
+	SpaceRetentionDays int `json:"spaceRetentionDays"`
 }
 
 // DisplayName 返回用于界面展示的服务器名(未设置则回退 "LinNAS")。
@@ -62,6 +68,8 @@ const (
 	defaultTranscodeCacheMB     = 2048
 	defaultSpaceWarnPercent     = 10
 	defaultSpaceCriticalPercent = 3
+	defaultSpaceQuotaMB         = 10240
+	defaultSpaceMaxFileMB       = 5120
 )
 
 // Library is one registered storage location (e.g. H:\, I:\).

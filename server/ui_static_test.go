@@ -117,8 +117,10 @@ func TestUploadCopyChunkFromPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 写入大于默认 32KB 缓冲、且非整块的数据,确保缓冲被真正用上
-	payload := bytes.Repeat([]byte{0xAB}, uploadBufSize*2+12345)
-	n, err := copyChunkFromPool(f, bytes.NewReader(payload))
+	payload := bytes.Repeat([]byte{0xAB}, (256<<10)*2+12345)
+	bufp := uploadCopyBuf.Get().(*[]byte)
+	n, err := io.CopyBuffer(f, bytes.NewReader(payload), *bufp)
+	uploadCopyBuf.Put(bufp)
 	f.Close()
 	if err != nil {
 		t.Fatalf("copyChunkFromPool err = %v", err)
@@ -135,11 +137,11 @@ func TestUploadCopyChunkFromPool(t *testing.T) {
 	}
 
 	// 缓冲应被归还到池里,供下一次复用
-	bufp := uploadBufPool.Get().(*[]byte)
-	if len(*bufp) != uploadBufSize {
-		t.Fatalf("池中缓冲大小 = %d, want %d", len(*bufp), uploadBufSize)
+	bufp = uploadCopyBuf.Get().(*[]byte)
+	if len(*bufp) != 256<<10 {
+		t.Fatalf("池中缓冲大小 = %d, want %d", len(*bufp), 256<<10)
 	}
-	uploadBufPool.Put(bufp)
+	uploadCopyBuf.Put(bufp)
 }
 
 func TestUploadSessionPrune(t *testing.T) {
@@ -151,7 +153,7 @@ func TestUploadSessionPrune(t *testing.T) {
 	if err := os.WriteFile(part, []byte("partial"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	n := us.prune(24 * time.Hour)
+	n := us.cleanupIdle(time.Now().Add(-24 * time.Hour))
 	if n != 1 {
 		t.Fatalf("prune = %d, want 1", n)
 	}

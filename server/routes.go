@@ -104,6 +104,29 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "POST", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsCreate, Role: roleAny},
 		{Method: "PUT", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsUpdate, Role: roleAny},
 		{Method: "DELETE", Pattern: "/api/music/playlists", Handler: s.handleMusicPlaylistsDelete, Role: roleAny},
+
+		// 合集:按账号保存的媒体收藏集(跨设备同步)
+		{Method: "GET", Pattern: "/api/collections", Handler: s.handleCollectionsList, Role: roleAny},
+		{Method: "POST", Pattern: "/api/collections", Handler: s.handleCollectionsCreate, Role: roleAny},
+		{Method: "POST", Pattern: "/api/collections/update", Handler: s.handleCollectionsUpdate, Role: roleAny},
+		{Method: "POST", Pattern: "/api/collections/delete", Handler: s.handleCollectionsDelete, Role: roleAny},
+		{Method: "POST", Pattern: "/api/collections/entries", Handler: s.handleCollectionsEntriesAdd, Role: roleAny},
+		{Method: "POST", Pattern: "/api/collections/entries/remove", Handler: s.handleCollectionsEntriesRemove, Role: roleAny},
+		{Method: "GET", Pattern: "/api/collections/media", Handler: s.handleCollectionsMedia, Role: roleAny},
+
+		// 对话空间:同一账号 Web / Android 之间的私人消息与附件。
+		{Method: "GET", Pattern: "/api/space/messages", Handler: s.handleSpaceMessages, Role: roleAny},
+		{Method: "GET", Pattern: "/api/space/events", Handler: s.handleSpaceEvents, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/messages", Handler: s.handleSpaceSend, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/share", Handler: s.handleSpaceShare, Role: roleAny},
+		{Method: "GET", Pattern: "/api/space/status", Handler: s.handleSpaceStatus, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/read", Handler: s.handleSpaceRead, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/cleanup", Handler: s.handleSpaceCleanup, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/messages/delete", Handler: s.handleSpaceDelete, Role: roleAny},
+		{Method: "GET", Pattern: "/api/space/attachment", Handler: s.handleSpaceAttachment, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/attachments/save", Handler: s.handleSpaceAttachmentSave, Role: roleAny},
+		{Method: "POST", Pattern: "/api/space/upload/init", Handler: s.handleSpaceUploadInit, Role: roleAny},
+
 		{Method: "GET", Pattern: "/api/search/content", Handler: s.handleSearchContent, Role: roleAny},
 		{Method: "GET", Pattern: "/api/content/status", Handler: s.handleContentStatus, Role: roleAny},
 		{Method: "GET", Pattern: "/api/media", Handler: s.handleMedia, Role: roleAny},

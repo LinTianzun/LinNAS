@@ -1350,3 +1350,45 @@ func (ix *Index) Status() map[string]any {
 		"lastScan":  last,
 	}
 }
+
+// MediaUnderPaths 返回给定虚拟路径集合(目录含其子目录)下的媒体列表。
+// kind 为 video|image|audio;sortBy 为 ""(name) | mtime | size。
+// 供「合集」媒体解析使用:合集条目的 vpath 是显式选择,解析结果绕过 MediaHide
+// (不在这里过滤,由调用方决定)。返回的是 IndexHit 切片,IsDir 恒为 false。
+func (ix *Index) MediaUnderPaths(kind string, paths []string, sortBy string, offset, limit int) ([]IndexHit, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	order := "name"
+	if sortBy == "mtime" {
+		order = "mod_time DESC"
+	} else if sortBy == "size" {
+		order = "size DESC"
+	}
+	args := []any{kind}
+	where := "kind = ?"
+	var clauses []string
+	for _, p := range paths {
+		p = strings.TrimSuffix(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"), "/")
+		if p == "" {
+			continue
+		}
+		clauses = append(clauses, "(path = ? COLLATE NOCASE OR path LIKE ? ESCAPE '\\')")
+		args = append(args, p, likeEscape(p)+"/%")
+	}
+	if len(clauses) == 0 {
+		return []IndexHit{}, nil
+	}
+	where += " AND (" + strings.Join(clauses, " OR ") + ")"
+	args = append(args, limit, offset)
+	rows, err := ix.db.Query(`SELECT lib_id,path,name,size,mod_time,kind FROM files WHERE `+where+
+		` ORDER BY `+order+` LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanHits(rows)
+}

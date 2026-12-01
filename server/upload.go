@@ -15,34 +15,16 @@ import (
 	"time"
 )
 
-// chunkSize 是单个上传分块的大小(16 MiB)。
-// 服务端通过 /api/upload/init 响应把该值下发给客户端,Android 读取后按此分块,
-// 因此改这一处即可两端同步。更大的分块减少 HTTP 往返与系统调用次数,
-// 局域网大文件上传吞吐更高;客户端对慢网仍有 maxChunk(受会话声明大小约束)兜底。
+// chunkSize is the upload chunk size advertised to clients. 16 MiB 把 5 GB 文件的
+// HTTP 往返次数从约 640 次降到 320 次,单块内存占用仍在可控范围。
 const chunkSize = 16 << 20
 
-// uploadBufSize 是单个上传分块落盘时使用的拷贝缓冲大小。
-// io.Copy 默认只用 32KB 缓冲,大分块(16MiB)会触发大量 read/write 系统调用;
-// 改用更大的缓冲(256KB)能显著减少系统调用次数、提高吞吐,同时不会为每个
-// 请求永久占用大内存——缓冲通过 uploadBufPool 在分块之间复用。
-const uploadBufSize = 256 << 10
-
-// uploadBufPool 复用上传落盘的拷贝缓冲,避免每个分块都重新分配/GC。
-var uploadBufPool = sync.Pool{
+// uploadCopyBuf 复用上传分片的读取缓冲,避免每个分片分配 256 KiB。
+var uploadCopyBuf = sync.Pool{
 	New: func() any {
-		b := make([]byte, uploadBufSize)
+		b := make([]byte, 256<<10)
 		return &b
 	},
-}
-
-// copyChunkFromPool 用复用的大缓冲把一个上传分块从 r.Body 拷到落盘文件。
-// 语义与 io.Copy 一致(返回写入字节数与首个错误),但用 256KB 缓冲 + sync.Pool,
-// 减少大分块(5MiB)下的系统调用次数与每请求分配。
-func copyChunkFromPool(dst io.Writer, src io.Reader) (int64, error) {
-	bufp := uploadBufPool.Get().(*[]byte)
-	buf := *bufp
-	defer uploadBufPool.Put(bufp)
-	return io.CopyBuffer(dst, src, buf)
 }
 
 // uploadSession tracks one in-flight resumable upload.
@@ -54,6 +36,42 @@ type uploadSession struct {
 	Size      int64
 	Received  int64
 	StartedAt int64
+	// part 是常驻的 .part 句柄。分片之间不再反复 open/close/seek,
+	// 5 GB 文件可少 300+ 次文件句柄操作;受 mu 保护,会话结束/清理时关闭。
+	part *os.File
+	// Space 为 true 表示这是对话空间附件上传:完成后写入附件表,
+	// 不进入存储库索引;Owner/AttachmentID/FileName/Mime 仅此时使用。
+	Space        bool
+	Owner        string
+	AttachmentID string
+	FileName     string
+	Mime         string
+	// OwnerKey 是创建会话时的账号隔离键(playbackUserKey)。后续
+	// status/chunk/complete/abort 必须来自同一账号,避免 uploadId 被当作
+	// 可转交的 bearer 凭据。创建后不再修改。
+	OwnerKey string
+}
+
+// partFile 返回常驻的 .part 句柄,首次调用时打开。调用方必须持有 sess.mu。
+func (s *uploadSession) partFile() (*os.File, error) {
+	if s.part != nil {
+		return s.part, nil
+	}
+	f, err := os.OpenFile(s.DestAbs+".part", os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	s.part = f
+	return f, nil
+}
+
+// closePart 关闭并释放常驻句柄(幂等)。调用方必须持有 sess.mu。
+func (s *uploadSession) closePart() {
+	if s.part == nil {
+		return
+	}
+	_ = s.part.Close()
+	s.part = nil
 }
 
 type uploadSessionStore struct {
@@ -65,7 +83,14 @@ func newUploadSessionStore() *uploadSessionStore {
 	return &uploadSessionStore{sessions: make(map[string]*uploadSession)}
 }
 
-func (us *uploadSessionStore) reserve(libID, dir, name string, size int64) (*uploadSession, error) {
+// Count 返回当前活跃上传会话数量。
+func (u *uploadSessionStore) Count() int {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return len(u.sessions)
+}
+
+func (us *uploadSessionStore) reserve(ownerKey, libID, dir, name string, size int64) (*uploadSession, error) {
 	us.mu.Lock()
 	defer us.mu.Unlock()
 
@@ -112,10 +137,47 @@ func (us *uploadSessionStore) reserve(libID, dir, name string, size int64) (*upl
 			Size:      size,
 			Received:  received,
 			StartedAt: time.Now().Unix(),
+			OwnerKey:  ownerKey,
 		}
 		us.sessions[sess.ID] = sess
 		return sess, nil
 	}
+}
+
+// reserveSpace 为对话空间附件创建一个上传会话。目标文件按随机附件 ID 命名,
+// 因此不存在同名冲突;未完成的 .part 由后台维护统一清理。
+func (us *uploadSessionStore) reserveSpace(owner, filesDir, name string, size int64, mimeType string) (*uploadSession, error) {
+	if err := os.MkdirAll(filesDir, 0o755); err != nil {
+		return nil, err
+	}
+	attID := newUploadID()
+	dest := filepath.Join(filesDir, attID+".bin")
+	var received int64
+	if st, err := os.Stat(dest + ".part"); err == nil {
+		received = st.Size()
+		if size > 0 && received > size {
+			return nil, fmt.Errorf("已有临时文件大小超过本次上传声明")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	sess := &uploadSession{
+		ID:           newUploadID(),
+		DestAbs:      dest,
+		Size:         size,
+		Received:     received,
+		StartedAt:    time.Now().Unix(),
+		Space:        true,
+		Owner:        owner,
+		AttachmentID: attID,
+		FileName:     name,
+		Mime:         mimeType,
+		OwnerKey:     owner,
+	}
+	us.mu.Lock()
+	us.sessions[sess.ID] = sess
+	us.mu.Unlock()
+	return sess, nil
 }
 
 func (us *uploadSessionStore) get(id string) (*uploadSession, bool) {
@@ -139,29 +201,58 @@ func (us *uploadSessionStore) remove(sess *uploadSession) {
 	}
 }
 
-// prune 清理超过 maxAge 仍未收尾的上传会话,并删除其 .part 临时文件。
-// 用于 housekeeping,避免客户端中断后会话与分片永久残留。返回清理数量。
-func (us *uploadSessionStore) prune(maxAge time.Duration) int {
-	us.mu.Lock()
-	defer us.mu.Unlock()
-	cutoff := time.Now().Add(-maxAge).Unix()
-	n := 0
-	for id, sess := range us.sessions {
-		if sess.StartedAt > cutoff {
-			continue
-		}
-		delete(us.sessions, id)
-		_ = os.Remove(sess.DestAbs + ".part")
-		n++
+// closeAll 关闭所有会话的常驻句柄(测试清理用;运行期由空闲清理负责)。
+func (us *uploadSessionStore) closeAll() {
+	us.mu.RLock()
+	all := make([]*uploadSession, 0, len(us.sessions))
+	for _, sess := range us.sessions {
+		all = append(all, sess)
 	}
-	return n
+	us.mu.RUnlock()
+	for _, sess := range all {
+		sess.mu.Lock()
+		sess.closePart()
+		sess.mu.Unlock()
+	}
+}
+
+// cleanupIdle 移除 StartedAt 早于 cutoff 的上传会话,并尽力删除对应的 .part 临时文件。
+// 返回被清理的会话数量。StartedAt 创建后不再修改,可直接在锁内读取。
+func (us *uploadSessionStore) cleanupIdle(cutoff time.Time) int {
+	us.mu.Lock()
+	var stale []*uploadSession
+	for id, sess := range us.sessions {
+		if sess.StartedAt < cutoff.Unix() {
+			stale = append(stale, sess)
+			delete(us.sessions, id)
+		}
+	}
+	us.mu.Unlock()
+
+	removed := 0
+	for _, sess := range stale {
+		// 关闭常驻句柄后再删临时文件(Windows 下打开中的文件无法删除)。
+		sess.mu.Lock()
+		sess.closePart()
+		sess.mu.Unlock()
+		// 删除临时文件是「尽力而为」,失败(如已被完成上传改名)不影响会话清理。
+		_ = os.Remove(sess.DestAbs + ".part")
+		removed++
+	}
+	return removed
 }
 
 // ---- handlers ----
 
+// uploadOwned 确认上传会话属于当前账号。它把 uploadId 限定为「创建者本人的续传凭据」,
+// 不同账号拿到同一 ID 也按不存在处理,避免泄露会话是否存在。
+func (s *Server) uploadOwned(r *http.Request, sess *uploadSession) bool {
+	return sess.OwnerKey == playbackUserKey(r)
+}
+
 // handleUploadInit creates an upload session.
 // Request: {"vpath":"/lib1/videos","name":"movie.mp4","size":12345}
-// Response: {"uploadId":"...","received":0,"chunkSize":5242880}
+// Response: {"uploadId":"...","received":0,"chunkSize":16777216}
 func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		VPath string `json:"vpath"`
@@ -197,7 +288,7 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "目标目录不存在")
 		return
 	}
-	sess, err := s.uploads.reserve(lib.ID, dirAbs, req.Name, req.Size)
+	sess, err := s.uploads.reserve(playbackUserKey(r), lib.ID, dirAbs, req.Name, req.Size)
 	if err != nil {
 		writeErr(w, 500, "准备上传失败: "+err.Error())
 		return
@@ -213,6 +304,10 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.uploads.get(r.URL.Query().Get("id"))
 	if !ok {
+		writeErr(w, 404, "上传会话不存在")
+		return
+	}
+	if !s.uploadOwned(r, sess) {
 		writeErr(w, 404, "上传会话不存在")
 		return
 	}
@@ -243,6 +338,10 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "上传会话不存在")
 		return
 	}
+	if !s.uploadOwned(r, sess) {
+		writeErr(w, 404, "上传会话不存在")
+		return
+	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if !s.uploads.isCurrent(sess) {
@@ -254,6 +353,28 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maxChunk := int64(chunkSize)
+	if sess.Space {
+		sp := s.spaceStore()
+		if sp == nil {
+			writeErr(w, http.StatusServiceUnavailable, "对话空间不可用")
+			return
+		}
+		sp.uploadMu.Lock()
+		defer sp.uploadMu.Unlock()
+		budget, err := s.spaceUploadBudget(sp, sess.Owner, sess.ID)
+		if err != nil {
+			writeErr(w, 500, "校验对话空间配额失败: "+err.Error())
+			return
+		}
+		allowance := budget - sess.Received
+		if allowance <= 0 {
+			writeErr(w, http.StatusRequestEntityTooLarge, "附件超过单文件上限或对话空间配额")
+			return
+		}
+		if allowance < maxChunk {
+			maxChunk = allowance
+		}
+	}
 	if sess.Size > 0 {
 		remaining := sess.Size - sess.Received
 		if remaining <= 0 {
@@ -270,40 +391,35 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxChunk)
 
-	f, err := os.OpenFile(sess.DestAbs+".part", os.O_CREATE|os.O_WRONLY, 0o644)
+	// 复用会话常驻句柄;TRUNCATE/SEEK 只用于丢弃上次失败分片可能残留的尾部。
+	f, err := sess.partFile()
 	if err != nil {
 		writeErr(w, 500, "写文件失败: "+err.Error())
 		return
 	}
 	start := sess.Received
 	if err := f.Truncate(start); err != nil {
-		if closeErr := f.Close(); closeErr != nil {
-			writeErr(w, 500, "准备临时文件失败: "+err.Error()+"; 关闭文件失败: "+closeErr.Error())
-			return
-		}
+		sess.closePart()
 		writeErr(w, 500, "准备临时文件失败: "+err.Error())
 		return
 	}
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		if closeErr := f.Close(); closeErr != nil {
-			writeErr(w, 500, "定位临时文件失败: "+err.Error()+"; 关闭文件失败: "+closeErr.Error())
-			return
-		}
+		sess.closePart()
 		writeErr(w, 500, "定位临时文件失败: "+err.Error())
 		return
 	}
-	n, copyErr := copyChunkFromPool(f, r.Body)
+	// 复用 256 KiB 缓冲,减少分片写入的系统调用次数。
+	buf := uploadCopyBuf.Get().(*[]byte)
+	n, copyErr := io.CopyBuffer(f, r.Body, *buf)
+	uploadCopyBuf.Put(buf)
 	if copyErr != nil {
-		truncateErr := f.Truncate(start)
-		closeErr := f.Close()
-		if truncateErr != nil {
+		// 回滚到分片起点后关闭句柄:错误分支较少发生,重试时会重新打开。
+		if truncateErr := f.Truncate(start); truncateErr != nil {
+			sess.closePart()
 			writeErr(w, 500, "回滚不完整分块失败: "+truncateErr.Error())
 			return
 		}
-		if closeErr != nil {
-			writeErr(w, 500, "关闭临时文件失败: "+closeErr.Error())
-			return
-		}
+		sess.closePart()
 		var maxErr *http.MaxBytesError
 		if errors.As(copyErr, &maxErr) {
 			writeErr(w, http.StatusRequestEntityTooLarge, "分块超过允许大小")
@@ -312,16 +428,8 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "接收数据失败: "+copyErr.Error())
 		return
 	}
-	closeErr := f.Close()
-	if closeErr != nil {
-		if truncateErr := os.Truncate(sess.DestAbs+".part", start); truncateErr != nil {
-			writeErr(w, 500, "关闭文件失败: "+closeErr.Error()+"; 回滚临时文件失败: "+truncateErr.Error())
-			return
-		}
-		writeErr(w, 500, "关闭文件失败: "+closeErr.Error())
-		return
-	}
 	if n == 0 {
+		sess.closePart()
 		writeErr(w, 400, "上传分块不能为空")
 		return
 	}
@@ -343,6 +451,10 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "上传会话不存在")
 		return
 	}
+	if !s.uploadOwned(r, sess) {
+		writeErr(w, 404, "上传会话不存在")
+		return
+	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if !s.uploads.isCurrent(sess) {
@@ -353,11 +465,29 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, fmt.Sprintf("已接收 %d 字节,声明大小为 %d 字节", sess.Received, sess.Size))
 		return
 	}
+	// 对话空间附件:落到 space/files 并写入附件表,不进入文件索引。
+	if sess.Space {
+		att, err := s.finalizeSpaceUpload(sess)
+		if errors.Is(err, errSpaceQuota) || errors.Is(err, errSpaceFileTooLarge) {
+			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
+			return
+		}
+		if err != nil {
+			writeErr(w, 500, "完成失败: "+err.Error())
+			return
+		}
+		s.uploads.remove(sess)
+		writeJSON(w, 200, map[string]any{"attachment": att})
+		return
+	}
 	lib := s.cfg.LibraryByID(sess.LibID)
 	if lib == nil {
+		sess.closePart()
 		writeErr(w, 500, "存储库已移除")
 		return
 	}
+	// Windows 下重命名前必须先关闭常驻句柄。
+	sess.closePart()
 	if err := os.Rename(sess.DestAbs+".part", sess.DestAbs); err != nil {
 		writeErr(w, 500, "完成失败: "+err.Error())
 		return
@@ -385,12 +515,18 @@ func (s *Server) handleUploadAbort(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "上传会话不存在")
 		return
 	}
+	if !s.uploadOwned(r, sess) {
+		writeErr(w, 404, "上传会话不存在")
+		return
+	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if !s.uploads.isCurrent(sess) {
 		writeErr(w, 404, "上传会话不存在")
 		return
 	}
+	// 先关闭常驻句柄,否则 Windows 上删除会失败(文件被占用)。
+	sess.closePart()
 	if err := os.Remove(sess.DestAbs + ".part"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		writeErr(w, 500, "清理临时文件失败: "+err.Error())
 		return

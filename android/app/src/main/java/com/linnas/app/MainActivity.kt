@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -113,8 +114,13 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var setServerVersion: TextView
     internal lateinit var setAppVersion: TextView
     internal lateinit var setDownloadDir: TextView
+    // 设置页「对话空间」入口角标视图(由 setupSettings 初始化);用可空避开跨文件 backing field 限制。
+    internal var spaceBadge: TextView? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    // 对话空间未读角标节流:距上次成功拉取至少 10 秒才再刷。
+    private var lastSpaceStatusAt = -10000L
+    private var spaceStatusRunning = false
     // v1.8.1 传输页:复用行视图(此前每秒重建整页 → 进度条反复从 0 动画,看起来在闪烁)
     internal val uploadViews = mutableMapOf<String, View>()
     internal val offlineViews = mutableMapOf<String, View>()
@@ -124,7 +130,26 @@ class MainActivity : AppCompatActivity() {
     private val poller = object : Runnable {
         override fun run() {
             if (currentTab == R.id.tab_transfers) refreshTransfers()
+            // 对话空间未读角标:每 10 秒刷新一次(设置页入口)。
+            if (SystemClock.elapsedRealtime() - lastSpaceStatusAt >= 10000) refreshSpaceUnread()
             handler.postDelayed(this, 1000)
+        }
+    }
+
+    /** 前台每 10 秒刷新设置页对话空间入口角标;旧服务端或离线时静默保留现状。 */
+    private fun refreshSpaceUnread() {
+        if (ServerConfig.baseUrl.isBlank() || spaceStatusRunning) return
+        lastSpaceStatusAt = SystemClock.elapsedRealtime()
+        spaceStatusRunning = true
+        lifecycleScope.launch {
+            try {
+                val status = withContext(Dispatchers.IO) { client.spaceStatus() }
+                setSpaceUnread(status.unread)
+            } catch (_: Exception) {
+                // 未读只是辅助提示,不能影响文件与设置主页。
+            } finally {
+                spaceStatusRunning = false
+            }
         }
     }
 

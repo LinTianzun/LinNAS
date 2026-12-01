@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Intent
 import android.os.Bundle
 import coil.Coil
+import com.linnas.app.space.SpaceNotifyScheduler
 import com.linnas.app.upload.UploadService
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -28,6 +29,9 @@ class LinNasApp : Application() {
 
         // 恢复上次未完成的上传(进程被杀/重启后,传输页仍能看到并继续)。
         UploadService.restore()
+
+        // 对话空间后台通知(登录后由 LoginActivity 安排)。
+        SpaceNotifyScheduler.schedule(applicationContext)
 
         // App 升级后保险箱重新解锁一次(升级算「重新开始」;不改设备标识与登录会话)。
         val code = runCatching {

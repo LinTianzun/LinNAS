@@ -13,6 +13,10 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.textfield.TextInputEditText
+import com.linnas.app.space.SpaceNotifyConfig
+import com.linnas.app.space.SpaceNotifyScheduler
+import com.linnas.app.space.spaceNotifyAccountKey
+import com.linnas.app.space.spaceNotifyNeedsReset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +108,8 @@ class LoginActivity : AppCompatActivity() {
                         Prefs.saveBioCredentials(this@LoginActivity, u, p)
                     }
                     Prefs.setBool(KEY_AUTO_LOGIN, cbBio.isChecked)
+                    // 对话空间后台通知:登录后把通知游标绑定到当前账号。
+                    syncSpaceNotifyAccount(resp.username)
                     // 顺带缓存服务端自定义显示名,让登录页「服务器」一栏用名称替代 IP。
                     runCatching {
                         val nm = withContext(Dispatchers.IO) { client.serverName() }
@@ -226,6 +232,7 @@ class LoginActivity : AppCompatActivity() {
                 if (resp != null) {
                     Prefs.saveSessionMeta(resp.token, resp.username, resp.role, ServerConfig.baseUrl)
                     Prefs.saveIdentity(resp.username, ServerConfig.baseUrl)
+                    syncSpaceNotifyAccount(resp.username)
                     // 与 enterWithSession 一致：LoginActivity 是 MainActivity 的 for-result 子页，
                     // setResult(RESULT_OK)+finish 后由 MainActivity 的 loginLauncher 回调继续加载主流程。
                     setResult(RESULT_OK)
@@ -300,6 +307,7 @@ class LoginActivity : AppCompatActivity() {
         }
         btn.isEnabled = true
         if (ok) {
+            syncSpaceNotifyAccount(ServerConfig.sessionUser)
             setResult(RESULT_OK)
             finish()
             return true
@@ -437,6 +445,16 @@ class LoginActivity : AppCompatActivity() {
 
     private fun toast(msg: String) =
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+
+    /** 登录 / 恢复会话后把通知游标绑定到当前账号;账号变化时重置,避免串号提醒。 */
+    private fun syncSpaceNotifyAccount(user: String) {
+        val account = spaceNotifyAccountKey(ServerConfig.baseUrl, user)
+        if (spaceNotifyNeedsReset(SpaceNotifyConfig.account(this), account)) {
+            SpaceNotifyConfig.setCursor(this, 0L)
+        }
+        SpaceNotifyConfig.setAccount(this, account)
+        if (SpaceNotifyConfig.enabled(this)) SpaceNotifyScheduler.schedule(this)
+    }
 
     companion object {
         private const val KEY_AUTO_LOGIN = "auto_login"

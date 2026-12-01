@@ -125,6 +125,16 @@
             android:name=".DevicesActivity"
             android:exported="false"
             android:theme="@style/Theme.LinNas" />
+        <!-- 对话空间:同一账号 Web/Android 私人收件箱 -->
+        <activity
+            android:name=".SpaceActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LinNas" />
+        <!-- 合集:按账号媒体收藏集 -->
+        <activity
+            android:name=".CollectionsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LinNas" />
         <!-- 扫码配对:覆盖 zxing 库自带的横屏声明,改为竖屏 -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

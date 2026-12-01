@@ -73,6 +73,124 @@ data class DiskInfo(
     val totalMB: Long,
 )
 
+// ---------- 合集:按账号保存的媒体收藏集(/api/collections) ----------
+
+/** 一个合集条目。 */
+data class CollectionEntry(
+    val vpath: String,
+    val name: String,
+    val isDir: Boolean,
+    val addedAt: Long,
+)
+
+/** 一个合集(服务端 /api/collections)。 */
+data class Collection(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val entries: List<CollectionEntry>,
+)
+
+// ---------- 对话空间:同一账号的 Web 与 Android 之间的私人收件箱 ----------
+
+/** 对话附件(/api/space/messages 的 attachments 项)。 */
+data class SpaceAttachment(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val mime: String,
+    val created: Long,
+    val url: String = "",
+)
+
+/** 一条对话消息。seq 为服务端自增游标。 */
+data class SpaceMessage(
+    val seq: Long,
+    val kind: String,
+    val text: String,
+    val sender: String,
+    val clientId: String,
+    /** 发送端稳定标识与可读名称,用于区分本机/对端。 */
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val platform: String = "",
+    val created: Long,
+    val attachments: List<SpaceAttachment> = emptyList(),
+    /** 引用回复的目标 seq(0 表示非回复);replySender/replyText 为发送时服务端快照。 */
+    val replyTo: Long = 0,
+    val replySender: String = "",
+    val replyText: String = "",
+)
+
+/** GET /api/space/messages 的响应。latest 是当前账号的最大 seq。 */
+data class SpaceListResp(
+    val messages: List<SpaceMessage>,
+    val latest: Long,
+    /** 搜索关键词回显(仅带 q 查询时由服务端返回)。 */
+    val query: String = "",
+    /** 搜索命中条数(仅带 q 查询时由服务端返回)。 */
+    val total: Long = 0,
+)
+
+/** GET /api/space/status:本机未读 + 当前账号容量。 */
+data class SpaceStatus(
+    val latest: Long,
+    val readSeq: Long,
+    val unread: Long,
+    val messageCount: Long,
+    val attachmentBytes: Long,
+    val quotaBytes: Long,
+    val maxFileBytes: Long,
+    val retentionDays: Int,
+)
+
+data class SpaceCleanupResp(
+    val deletedMessages: Long,
+    val deletedAttachments: Long,
+    val freedBytes: Long,
+    val status: SpaceStatus,
+)
+
+/** 未读入口角标;0 / 非法值隐藏,超过 99 显示 99+。 */
+fun spaceUnreadBadge(unread: Long): String = when {
+    unread <= 0 -> ""
+    unread > 99 -> "99+"
+    else -> unread.toString()
+}
+
+/** 引用摘要:合并空白并截断,空正文(纯附件)以 [附件] 代替,与服务端快照一致。 */
+fun spaceReplySnippet(text: String, limit: Int = 60): String {
+    val clean = text.trim().replace(Regex("\\s+"), " ")
+    if (clean.isEmpty()) return "[附件]"
+    if (clean.length <= limit) return clean
+    return clean.take(limit.coerceAtLeast(1) - 1) + "…"
+}
+
+/** 搜索命中摘要:围绕首个命中位置截取上下文,两端超长时补省略号。 */
+fun spaceSearchSnippet(text: String, query: String, limit: Int = 60): String {
+    val clean = text.trim().replace(Regex("\\s+"), " ")
+    if (clean.isEmpty()) return "[附件]"
+    val max = limit.coerceAtLeast(1)
+    if (clean.length <= max) return clean
+    val idx = clean.indexOf(query, ignoreCase = true)
+    if (idx < 0) return clean.take(max - 1) + "…"
+    val start = (idx - max / 3).coerceIn(0, (clean.length - max).coerceAtLeast(0))
+    val end = (start + max).coerceAtMost(clean.length)
+    return buildString {
+        if (start > 0) append('…')
+        append(clean, start, end)
+        if (end < clean.length) append('…')
+    }
+}
+
+/** 引用条发送者展示名:服务端快照优先,缺失时按原消息是否本机回退。 */
+fun spaceReplySenderLabel(
+    replySender: String,
+    originalMine: Boolean?,
+    fallback: String = "原消息",
+): String = replySender.ifBlank { if (originalMine == true) "我" else fallback }
+
 // ---------- M7 多用户 / 回收站 / 分享 ----------
 
 /** 登录响应(/api/auth/login)。 */

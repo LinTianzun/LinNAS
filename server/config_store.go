@@ -27,6 +27,8 @@ func LoadConfig(dataDir string) (*Config, error) {
 		IndexRefreshSeconds:  120,
 		SpaceWarnPercent:     defaultSpaceWarnPercent,
 		SpaceCriticalPercent: defaultSpaceCriticalPercent,
+		SpaceQuotaMB:         defaultSpaceQuotaMB,
+		SpaceMaxFileMB:       defaultSpaceMaxFileMB,
 		IOConcurrency:        defaultIOConcurrency,
 	}
 	raw, err := os.ReadFile(filepath.Join(dataDir, configFileName))
@@ -59,6 +61,12 @@ func LoadConfig(dataDir string) (*Config, error) {
 	}
 	if cfg.SpaceCriticalPercent <= 0 {
 		cfg.SpaceCriticalPercent = defaultSpaceCriticalPercent
+	}
+	if cfg.SpaceQuotaMB <= 0 {
+		cfg.SpaceQuotaMB = defaultSpaceQuotaMB
+	}
+	if cfg.SpaceMaxFileMB <= 0 {
+		cfg.SpaceMaxFileMB = defaultSpaceMaxFileMB
 	}
 	if cfg.IOConcurrency <= 0 {
 		cfg.IOConcurrency = defaultIOConcurrency

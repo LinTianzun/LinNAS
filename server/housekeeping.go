@@ -37,8 +37,10 @@ func (s *Server) runHousekeeping() {
 		log.Printf("清理过期保险箱会话: %d 个", n)
 	}
 	// 清理残留的上传会话与临时分片(客户端中断后无人收尾)。
-	if n := s.uploads.prune(24 * time.Hour); n > 0 {
-		log.Printf("清理过期上传会话: %d 个", n)
+	if s.uploads != nil {
+		if n := s.uploads.cleanupIdle(time.Now().Add(-24 * time.Hour)); n > 0 {
+			log.Printf("清理过期上传会话: %d 个", n)
+		}
 	}
 	// 删除长期未访问的缩略图缓存(隐私与体积)。
 	if n := s.purgeStaleThumbs(30 * 24 * time.Hour); n > 0 {
