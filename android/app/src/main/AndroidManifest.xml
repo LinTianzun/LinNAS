@@ -110,6 +110,21 @@
             android:supportsPictureInPicture="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.LinNas.Player" />
+        <!-- 存储分析(只读) -->
+        <activity
+            android:name=".StorageActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LinNas" />
+        <!-- 告警中心 -->
+        <activity
+            android:name=".AlertsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LinNas" />
+        <!-- 设备管理 -->
+        <activity
+            android:name=".DevicesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LinNas" />
         <!-- 扫码配对:覆盖 zxing 库自带的横屏声明,改为竖屏 -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

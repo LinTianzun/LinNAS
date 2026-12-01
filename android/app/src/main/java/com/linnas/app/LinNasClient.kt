@@ -551,9 +551,10 @@ class LinNasClient {
         post("/api/devices/update", JSONObject().put("id", id).put("alias", alias).put("blocked", blocked).toString())
     }
 
-    /** POST /api/devices/kick {id} — 踢掉该设备全部登录会话(仅管理员)。 */
-    fun kickDevice(id: String) {
-        post("/api/devices/kick", JSONObject().put("id", id).toString())
+    /** POST /api/devices/kick {id} — 踢掉该设备全部登录会话(仅管理员);返回注销的会话数。 */
+    fun kickDevice(id: String): Int {
+        val o = JSONObject(post("/api/devices/kick", JSONObject().put("id", id).toString()))
+        return o.optInt("revoked", o.optInt("kicked", 0))
     }
 
     fun vaultStatus(): JSONObject = JSONObject(get("/api/vault/status"))
@@ -1388,4 +1389,53 @@ class LinNasClient {
         val flags = o.optJSONArray("existing") ?: return emptyList()
         return (0 until items.size).map { flags.optBoolean(it) }
     }
+
+    // ---- 告警中心(/api/alerts) ----
+
+    /** GET /api/alerts → {unread, items:[{id,text,level,active,acked,firstAt,lastAt,libId}]}。 */
+    fun alerts(): JSONObject = JSONObject(get("/api/alerts"))
+
+    /** 标记告警已读;all=true 表示全部(任意登录角色)。 */
+    fun ackAlerts(ids: List<String>, all: Boolean = false): JSONObject {
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        return JSONObject(
+            post("/api/alerts/ack", JSONObject().put("ids", arr).put("all", all).toString()),
+        )
+    }
+
+    // ---- 存储分析(只读) ----
+
+    fun storageSummary(): JSONObject = JSONObject(get("/api/storage/summary"))
+
+    /** 大文件列表(按大小倒序)。 */
+    fun storageLarge(limit: Int = 20, minSizeMB: Int = 100): JSONObject =
+        JSONObject(
+            get(
+                "/api/storage/large",
+                mapOf(
+                    "limit" to limit.toString(),
+                    "minSizeMB" to minSizeMB.toString(),
+                    "sort" to "size",
+                ),
+            ),
+        )
+
+    fun duplicateScan(minSizeMB: Int = 1): JSONObject =
+        JSONObject(post("/api/storage/duplicates/scan", JSONObject().put("minSizeMB", minSizeMB).toString()))
+
+    fun duplicateStatus(): JSONObject = JSONObject(get("/api/storage/duplicates"))
+
+    fun patrolStatus(): JSONObject = JSONObject(get("/api/storage/patrol/status"))
+
+    fun patrolLast(limit: Int = 10): JSONObject =
+        JSONObject(get("/api/storage/patrol/last", mapOf("limit" to limit.toString())))
+
+    fun organizeRules(): JSONObject = JSONObject(get("/api/organize/rules"))
+
+    fun organizeJobs(): JSONObject = JSONObject(get("/api/organize/jobs"))
+
+    /** 物理磁盘健康(/api/disks/health,管理员;结果服务端缓存 5 分钟)。 */
+    fun disksHealth(lib: String = ""): JSONObject =
+        JSONObject(get("/api/disks/health", if (lib.isBlank()) emptyMap() else mapOf("lib" to lib)))
 }

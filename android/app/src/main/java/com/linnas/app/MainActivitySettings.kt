@@ -94,7 +94,9 @@ internal fun MainActivity.setupSettings() {
     findViewById<View>(R.id.btnManual).setOnClickListener { showManualDialog() }
     findViewById<View>(R.id.btnChangeToken).setOnClickListener { showTokenDialog() }
     findViewById<View>(R.id.btnSysInfo).setOnClickListener { showSysInfo() }
-    findViewById<View>(R.id.btnDevices).setOnClickListener { showDevices() }
+    findViewById<View>(R.id.btnDevices).setOnClickListener {
+        startActivity(Intent(this, DevicesActivity::class.java))
+    }
     findViewById<View>(R.id.btnVault).setOnClickListener {
         startActivity(Intent(this, VaultActivity::class.java))
     }

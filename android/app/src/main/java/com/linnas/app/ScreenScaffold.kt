@@ -786,7 +786,7 @@ class Sheet(private val ctx: Context, title: String, subtitle: String? = null) {
      * @param dismissOnClick 点击后是否自动关闭弹层(目录浏览这类原地刷新传 false)。
      */
     fun row(
-        iconRes: Int,
+        iconRes: Int = 0,
         title: String,
         subtitle: String? = null,
         value: String? = null,

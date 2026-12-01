@@ -1,5 +1,6 @@
 package com.linnas.app
 
+import android.content.Intent
 import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.lifecycle.lifecycleScope
@@ -16,6 +17,7 @@ class MaintenanceActivity : ScreenScaffold() {
     override fun title() = "维护与索引"
 
     override fun onCreateScreen() {
+        addHeaderAction("存储分析") { startActivity(Intent(this, StorageActivity::class.java)) }
         addHeaderAction("刷新") { load() }
         load()
     }
