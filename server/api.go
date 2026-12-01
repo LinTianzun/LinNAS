@@ -27,6 +27,7 @@ type Server struct {
 	devices  *deviceRegistry
 	auth     *authStore
 	audit    *auditLog
+	inbox    *inboxStore
 	shares   *shareStore
 	dup      *dupScanState
 	// alerts 保存空间/健康告警的首次出现时间与已读状态(DataDir/alerts.json)。
@@ -85,6 +86,7 @@ func NewServer(cfg *Config) *Server {
 		davLocks:       webdav.NewMemLS(),
 		devices:        newDeviceRegistry(cfg.DataDir),
 		auth:           newAuthStore(cfg.DataDir, cfg.IdleLockMinutes),
+		inbox:          newInboxStore(cfg.DataDir),
 		audit:          newAuditLog(cfg.DataDir),
 		shares:         newShareStore(cfg.DataDir),
 		dup:            newDupScanState(),
@@ -124,6 +126,9 @@ func NewServer(cfg *Config) *Server {
 	s.mux.HandleFunc("GET /api/share/{id}", s.handleShareInfo)
 	s.mux.HandleFunc("GET /api/share/{id}/raw", s.handleShareRaw)
 	s.mux.HandleFunc("GET /s/{id}", s.handleSharePage)
+	s.mux.HandleFunc("GET /api/inbox/{id}", s.handleInboxPublicInfo)
+	s.mux.HandleFunc("POST /api/inbox/{id}/upload", s.handleInboxUpload)
+	s.mux.HandleFunc("GET /c/{id}", s.handleInboxPage)
 	// 配对相关接口必须免 token(新设备还没有令牌),注册在更具体的路径上即可优先于 /api/
 	s.mux.HandleFunc("GET /api/pair", s.handlePairInfo)
 	s.mux.HandleFunc("GET /api/pair/qr", s.handlePairQR)

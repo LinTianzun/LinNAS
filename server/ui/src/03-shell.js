@@ -147,6 +147,7 @@ function renderSidebar() {
   $("#btn-storage").classList.toggle("active", state.view === "storage");
   $("#btn-audit").classList.toggle("active", state.view === "audit");
   $("#btn-shares").classList.toggle("active", state.view === "shares");
+  $("#btn-inbox").classList.toggle("active", state.view === "inbox");
   $("#btn-remote").classList.toggle("active", state.view === "remote");
   $("#btn-pair").classList.toggle("active", state.view === "pair");
   // v1.4.0:按角色显示管理入口
@@ -154,6 +155,7 @@ function renderSidebar() {
   const logged = !!state.auth.username;
   $("#btn-audit").hidden = !isAdm;
   $("#btn-shares").hidden = !(isAdm || (logged && canWrite()));
+  $("#btn-inbox").hidden = !(isAdm || (logged && canWrite()));
 }
 
 /* 存储库操作卡片：供「存储库」页与「存储空间」页共用的渲染器 */

@@ -92,6 +92,7 @@
     <div class="side-group">分享与管理</div>
     <nav class="lib-list">
       <button class="lib-item" id="btn-shares" hidden><span data-icon="link"></span><span class="nm">分享链接</span></button>
+      <button class="lib-item" id="btn-inbox" hidden><span data-icon="archive"></span><span class="nm">收集箱</span></button>
       <button class="lib-item" id="btn-audit" hidden><span data-icon="list"></span><span class="nm">操作日志</span></button>
     </nav>
 
@@ -427,6 +428,19 @@
       <div id="share-list"></div>
     </section>
 
+    <!-- 上传收集箱 -->
+    <section class="view" id="view-inbox" hidden>
+      <div class="page-head">
+        <h1><span data-icon="archive" class="title-ic"></span>上传收集箱</h1>
+        <div class="btns">
+          <button class="btn primary" id="btn-inbox-create"><span data-icon="plus"></span>新建收集箱</button>
+          <button class="btn" id="btn-inbox-refresh"><span data-icon="refresh"></span>刷新</button>
+        </div>
+      </div>
+      <p class="page-sub">创建只上传、不浏览的收集入口,把链接发给外人,他们无需登录即可投递文件;你审核后再归档到目标目录。</p>
+      <div id="inbox-list"></div>
+    </section>
+
     <!-- 远程访问 -->
     <section class="view" id="view-remote" hidden>
       <div class="page-head">
@@ -717,6 +731,41 @@
   <div class="dlg-btns">
     <button class="btn ghost" id="btn-share-cancel">取消</button>
     <button class="btn primary" id="btn-share-ok">创建</button>
+  </div>
+</dialog>
+
+<!-- 新建收集箱 -->
+<dialog id="dlg-inbox">
+  <h3>新建上传收集箱</h3>
+  <p class="dlg-hint">投递目标:<b id="inbox-target"></b></p>
+  <label>名称(可选) <input id="inbox-name" type="text" placeholder="留空用默认名「上传收集箱」"></label>
+  <label>有效期
+    <select id="inbox-exp">
+      <option value="24">1 天</option>
+      <option value="72" selected>3 天</option>
+      <option value="168">7 天</option>
+      <option value="720">30 天</option>
+      <option value="0">长期有效</option>
+    </select>
+  </label>
+  <label>最多接收文件数 <input id="inbox-maxfiles" type="number" min="0" step="1" value="50" placeholder="0 = 不限制"></label>
+  <label>单文件上限(MB) <input id="inbox-maxmb" type="number" min="0" step="1" value="512" placeholder="0 = 不限制"></label>
+  <label>允许的扩展名(可选) <input id="inbox-exts" type="text" autocomplete="off" placeholder="如 jpg png pdf,留空不限类型"></label>
+  <label>访问密码(可选) <input id="inbox-pw" type="text" autocomplete="off" placeholder="留空表示无需密码"></label>
+  <div class="dlg-btns">
+    <button class="btn ghost" id="btn-inbox-cancel">取消</button>
+    <button class="btn primary" id="btn-inbox-ok">创建</button>
+  </div>
+</dialog>
+
+<!-- 收集箱创建完成 -->
+<dialog id="dlg-inbox-done">
+  <h3>收集箱已创建</h3>
+  <p class="dlg-hint">把下面的链接发给投递人,他们打开即可免登录上传;文件会进入待审核,你确认后再归档。</p>
+  <input id="inbox-link" type="text" readonly>
+  <div class="dlg-btns">
+    <button class="btn ghost" id="btn-inbox-copy">复制链接</button>
+    <button class="btn primary" id="btn-inbox-done-ok">完成</button>
   </div>
 </dialog>
 
