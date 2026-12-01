@@ -338,6 +338,12 @@ func (s *Server) handleVaultUnlock(w http.ResponseWriter, r *http.Request) {
 	exp := time.Now().Add(vaultSessionTTL).Unix()
 	setVaultSession(tok, exp, vmk)
 	_ = hideVaultPath(s.vaultDir())
+	// 解锁后立刻唤醒后台队列(导入/导出续跑)与自动加密:
+	// 把快速路径/旧版本遗留的明文文件改写成 .lvault 容器。
+	if s.vaultTasks != nil {
+		s.vaultTasks.notify()
+	}
+	s.kickVaultAutoEncrypt()
 	writeJSON(w, 200, map[string]any{"token": tok, "expires": exp})
 }
 

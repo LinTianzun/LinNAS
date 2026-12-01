@@ -1145,6 +1145,34 @@ func scopeDirCond(scope searchScope, prefix string) string {
 	}
 }
 
+// BackupNameSize 是备份去重查询的一项:文件名 + 大小。
+type BackupNameSize struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// FindBackupMatches 判断备份目录(含子目录)中是否已有同名同大小的文件。
+// 仅供相册备份去重使用:同名同大小视为同一份,避免整理到子目录后再次上传。
+func (ix *Index) FindBackupMatches(libID, dir string, items []BackupNameSize) []bool {
+	out := make([]bool, len(items))
+	if ix == nil || len(items) == 0 {
+		return out
+	}
+	prefix := likeEscape(strings.TrimSuffix(dir, "/")+"/") + "%"
+	for i, it := range items {
+		if it.Name == "" || it.Size < 0 {
+			continue
+		}
+		var one int
+		err := ix.db.QueryRow(`SELECT 1 FROM files
+			WHERE lib_id = ? AND is_dir = 0 AND name = ? COLLATE NOCASE AND size = ?
+				AND path LIKE ? ESCAPE '\' LIMIT 1`,
+			libID, it.Name, it.Size, prefix).Scan(&one)
+		out[i] = err == nil
+	}
+	return out
+}
+
 // Search 按文件名检索。≥3 字符走 files_fts(trigram,子串语义);
 // 更短的查询(如中文两字词)回退 LIKE 全表扫 —— 此时 LIKE 反而更快。
 // 两条路径的返回顺序一致(先文件夹,再视频/图片/音频,最后按文件名),便于前端复用。

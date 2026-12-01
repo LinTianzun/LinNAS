@@ -43,6 +43,9 @@ type Server struct {
 	playback *playbackStore
 	// playlists 按账号保存音乐自定义歌单(DataDir/playlists.json)。
 	playlists *playlistStore
+	// backupPrefs 按账号保存相册备份目录与已备份指纹(DataDir/backup_prefs.json),
+	// 重装/换机后手机端可从服务端恢复,不会退回默认目录或整库重传。
+	backupPrefs *backupPrefsStore
 	// vaultTransfers 保存保险箱专属传输记录(DataDir/vault-transfers.json),
 	// 与普通操作日志分开,避免大文件搬运把日志刷屏。
 	vaultTransfers *vaultTransferStore
@@ -81,6 +84,7 @@ func NewServer(cfg *Config) *Server {
 		organize:       newOrganizeManager(cfg.DataDir),
 		playback:       newPlaybackStore(cfg.DataDir),
 		playlists:      newPlaylistStore(cfg.DataDir),
+		backupPrefs:    newBackupPrefsStore(cfg.DataDir),
 		vaultTransfers: newVaultTransferStore(cfg.DataDir),
 		io:             newIOLimiter(cfg.IOConcurrency),
 		thumbs:         newThumbGen(ffmpegThumbConcurrency, thumbFailTTL),

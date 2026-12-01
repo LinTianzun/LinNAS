@@ -59,6 +59,10 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "GET", Pattern: "/api/playback", Handler: s.handlePlaybackGet, Role: roleAny},
 		{Method: "POST", Pattern: "/api/playback", Handler: s.handlePlaybackSet, Role: roleAny},
 		{Method: "GET", Pattern: "/api/playback/recent", Handler: s.handlePlaybackRecent, Role: roleAny},
+		// 相册备份偏好(按账号保存备份目录与已备份指纹,重装 App 后可恢复)
+		{Method: "GET", Pattern: "/api/backup/prefs", Handler: s.handleBackupPrefsGet, Role: roleAny},
+		{Method: "POST", Pattern: "/api/backup/prefs", Handler: s.handleBackupPrefsSet, Role: roleAny},
+		{Method: "POST", Pattern: "/api/backup/exists", Handler: s.handleBackupExists, Role: roleAny},
 		// 存储空间分析:汇总 / 大文件 / 重复文件候选
 		{Method: "GET", Pattern: "/api/storage/summary", Handler: s.handleStorageSummary, Role: roleAny},
 		{Method: "GET", Pattern: "/api/storage/large", Handler: s.handleStorageLarge, Role: roleAny},

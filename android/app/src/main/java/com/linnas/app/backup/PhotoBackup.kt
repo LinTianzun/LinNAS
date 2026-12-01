@@ -27,6 +27,23 @@ object BackupConfig {
     fun targetDir(ctx: Context) = sp(ctx).getString("dir", "/lib1/手机备份") ?: "/lib1/手机备份"
     fun setTargetDir(ctx: Context, v: String) = sp(ctx).edit().putString("dir", v).apply()
 
+    /** 规范化备份目录:以 / 开头、去除尾随 / 与多余 ..;空串回退默认。 */
+    fun normalizeDir(dir: String): String {
+        var d = dir.trim().replace('\\', '/')
+        if (d.isEmpty()) return "/lib1/手机备份"
+        if (!d.startsWith("/")) d = "/" + d
+        while (d.length > 1 && d.endsWith("/")) d = d.dropLast(1)
+        val parts = d.split("/").filter { it.isNotBlank() && it != "." }
+        val out = mutableListOf<String>()
+        for (p in parts) {
+            when (p) {
+                ".." -> if (out.isNotEmpty()) out.removeAt(out.size - 1)
+                else -> out.add(p)
+            }
+        }
+        return "/" + out.joinToString("/")
+    }
+
     fun wifiOnly(ctx: Context) = sp(ctx).getBoolean("wifi_only", true)
     fun setWifiOnly(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("wifi_only", v).apply()
 
@@ -63,6 +80,14 @@ object BackupConfig {
         uploadedKeys(ctx).map { it.substringBefore('|') }.distinct().sorted()
 
     fun clearUploaded(ctx: Context) = sp(ctx).edit().remove(K_UPLOADED).apply()
+
+    /** 从服务端恢复的指纹合并进本地,不清空本机已有记录。 */
+    fun mergeUploaded(ctx: Context, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val set = uploadedKeys(ctx)
+        set.addAll(keys)
+        sp(ctx).edit().putStringSet(K_UPLOADED, set).apply()
+    }
 
     fun dirAtLast(ctx: Context) = sp(ctx).getString(K_DIR_AT_LAST, "") ?: ""
     fun setDirAtLast(ctx: Context, v: String) = sp(ctx).edit().putString(K_DIR_AT_LAST, v).apply()
@@ -121,12 +146,28 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Worker(
         }
 
         val client = LinNasClient()
-        val dir = BackupConfig.targetDir(ctx)
-        // 备份目录变更后旧指纹失效,清空避免误跳过
-        if (BackupConfig.dirAtLast(ctx) != dir) {
-            BackupConfig.clearUploaded(ctx)
-            BackupConfig.setDirAtLast(ctx, dir)
+        var dir = BackupConfig.normalizeDir(BackupConfig.targetDir(ctx))
+
+        // 先从服务端恢复备份偏好:重装/清数据后目录不再退回默认,指纹也不会丢。
+        val remote = runCatching { client.backupPrefs() }.getOrNull()
+        if (remote != null) {
+            if (remote.dir.isNotBlank()) dir = BackupConfig.normalizeDir(remote.dir)
+            if (remote.keys.isNotEmpty()) BackupConfig.mergeUploaded(ctx, remote.keys)
+            if (remote.lastTs > BackupConfig.lastTs(ctx)) BackupConfig.setLastTs(ctx, remote.lastTs)
         }
+        BackupConfig.setTargetDir(ctx, dir)
+
+        // 只有本机明确记录过旧目录且确实变化时才清空指纹;
+        // 首次安装(dirAtLast 为空)时保留刚从服务端恢复的指纹。
+        val lastDir = BackupConfig.dirAtLast(ctx)
+        if (lastDir.isNotEmpty() && lastDir != dir) {
+            BackupConfig.clearUploaded(ctx)
+            runCatching { client.backupSave(dir = dir, clearKeys = true) }
+        } else {
+            runCatching { client.backupSave(dir = dir) }
+        }
+        BackupConfig.setDirAtLast(ctx, dir)
+
         // 确保目标目录存在(已存在会报错,忽略)
         try { client.mkdir(dir) } catch (_: Exception) { }
 
@@ -138,8 +179,29 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Worker(
             return Result.success()
         }
 
+        // 目标目录已有同名同大小文件 → 直接跳过。
+        // 即使本机指纹因重装/清数据丢失,也不会把同一批照片再传一遍。
+        val existing = runCatching {
+            client.ls(dir).entries.filter { !it.isDir }.associate { it.name to it.size }
+        }.getOrDefault(emptyMap())
+
+        // 根层未命中时,再查服务端索引:备份目录任意子目录已有同名同大小文件也跳过。
+        // 用户把照片整理进 backup/other/ 后,根层判断会失效,这里避免又备份一份。
+        val deepExisting = HashSet<String>() // "名称|大小"
+        val pending = items.filter { it.size > 0 && existing[it.displayName] != it.size }
+        for (chunk in pending.chunked(200)) {
+            val flags = runCatching {
+                client.backupExists(dir, chunk.map { it.displayName to it.size })
+            }.getOrDefault(emptyList())
+            chunk.forEachIndexed { i, item ->
+                if (flags.getOrElse(i) { false }) deepExisting.add("${item.displayName}|${item.size}")
+            }
+        }
+
         var uploaded = 0
+        var skipped = 0
         var failed = 0
+        val newKeys = mutableListOf<String>()
         for (item in items) {
             // 已备份过的直接跳过,不重复上传
             if (BackupConfig.isUploaded(ctx, item.key)) {
@@ -160,25 +222,40 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Worker(
                     BackupConfig.setLastTs(ctx, lastTs)
                     continue
                 }
+                if (existing[item.displayName] == size ||
+                    deepExisting.contains("${item.displayName}|$size")
+                ) {
+                    BackupConfig.markUploaded(ctx, item.key)
+                    newKeys += item.key
+                    skipped++
+                    lastTs = maxOf(lastTs, item.dateAdded)
+                    continue
+                }
                 val factory = {
                     ctx.contentResolver.openInputStream(item.uri)
                         ?: throw java.io.IOException("无法读取 ${item.displayName}")
                 }
                 client.upload(factory, size, item.displayName, dir)
                 BackupConfig.markUploaded(ctx, item.key)
+                newKeys += item.key
                 uploaded++
                 lastTs = maxOf(lastTs, item.dateAdded)
                 BackupConfig.setLastTs(ctx, lastTs) // 逐条前移,避免失败重传
+                // 增量上报指纹到服务端,重装/换机后可从服务端恢复,避免整库重传。
+                runCatching { client.backupSave(addKeys = listOf(item.key), lastTs = lastTs) }
             } catch (e: Exception) {
                 failed++
                 break // 出错就停,下次从 lastTs 续
             }
         }
+        BackupConfig.setLastTs(ctx, lastTs)
         if (uploaded > 0) BackupConfig.addUploaded(ctx, uploaded)
+        // 新指纹与游标回写服务端,重装 App 后可直接续跑。
+        runCatching { client.backupSave(addKeys = newKeys, lastTs = lastTs) }
         BackupConfig.setLastResult(
             ctx,
-            "本次上传 %d 张,失败 %d 张,已记录 %d 个文件(%s)".format(
-                uploaded, failed, BackupConfig.uploadedKeyCount(ctx),
+            "本次上传 %d 张,跳过 %d 张,失败 %d 张,已记录 %d 个文件(%s)".format(
+                uploaded, skipped, failed, BackupConfig.uploadedKeyCount(ctx),
                 java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
                     .format(java.util.Date())
             )

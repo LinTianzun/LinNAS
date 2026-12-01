@@ -1341,4 +1341,51 @@ class LinNasClient {
         if (addr.isNotBlank()) o.put("addr", addr)
         post("/api/wol/send", o.toString())
     }
+
+    // ---- 相册备份偏好(服务端按账号保存,重装 App 后可恢复) ----
+
+    data class BackupPrefs(val dir: String, val keys: List<String>, val lastTs: Long)
+
+    /** GET /api/backup/prefs → 当前账号的备份目录与已备份指纹。 */
+    fun backupPrefs(): BackupPrefs {
+        val o = JSONObject(get("/api/backup/prefs"))
+        val arr = o.optJSONArray("keys") ?: JSONArray()
+        return BackupPrefs(
+            dir = o.optString("dir"),
+            keys = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } },
+            lastTs = o.optLong("lastTs"),
+        )
+    }
+
+    /** POST /api/backup/prefs → 仅上传有变化的字段,避免每次携带整份指纹集合。 */
+    fun backupSave(
+        dir: String? = null,
+        addKeys: List<String> = emptyList(),
+        clearKeys: Boolean = false,
+        lastTs: Long? = null,
+    ) {
+        val body = JSONObject()
+        if (dir != null) body.put("dir", dir)
+        if (addKeys.isNotEmpty()) body.put("addKeys", JSONArray(addKeys))
+        if (clearKeys) body.put("clearKeys", true)
+        if (lastTs != null && lastTs > 0) body.put("lastTs", lastTs)
+        if (body.length() == 0) return
+        post("/api/backup/prefs", body.toString())
+    }
+
+    /**
+     * 批量查询备份目录(含子目录)中是否已有同名同大小的文件。
+     * 返回与 items 等长的布尔列表;请求失败返回空列表,调用方降级为根层判断。
+     */
+    fun backupExists(dir: String, items: List<Pair<String, Long>>): List<Boolean> {
+        if (items.isEmpty()) return emptyList()
+        val arr = JSONArray()
+        items.forEach { (name, size) ->
+            arr.put(JSONObject().put("name", name).put("size", size))
+        }
+        val body = JSONObject().put("dir", dir).put("items", arr).toString()
+        val o = JSONObject(post("/api/backup/exists", body))
+        val flags = o.optJSONArray("existing") ?: return emptyList()
+        return (0 until items.size).map { flags.optBoolean(it) }
+    }
 }

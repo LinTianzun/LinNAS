@@ -172,3 +172,42 @@ func TestScanAllUnavailableLibraryKeepsIndexAndScanTime(t *testing.T) {
 		t.Fatalf("offline library index was lost: %#v", hits)
 	}
 }
+
+func TestFindBackupMatchesSearchesSubdirs(t *testing.T) {
+	ix, err := OpenIndex(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	insert := func(vpath string, size int64) {
+		t.Helper()
+		parent := vpath[:strings.LastIndex(vpath, "/")]
+		name := vpath[strings.LastIndex(vpath, "/")+1:]
+		if _, err := ix.db.Exec(`INSERT INTO files
+			(lib_id,path,parent,name,is_dir,size,mod_time,kind) VALUES (?,?,?,?,?,?,?,?)`,
+			"lib1", vpath, parent, name, 0, size, 1, "image"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("/lib1/backup/1.jpg", 100)          // 根层命中
+	insert("/lib1/backup/other/2.jpg", 200)    // 子目录命中
+	insert("/lib1/backup/3.jpg", 999)          // 同名不同大小
+	insert("/lib1/backup/other/sub/4.jpg", 50) // 深层子目录命中
+	insert("/lib1/elsewhere/5.jpg", 300)       // 兄弟目录不应命中
+
+	items := []BackupNameSize{
+		{Name: "1.jpg", Size: 100},
+		{Name: "2.jpg", Size: 200},
+		{Name: "3.jpg", Size: 300}, // 大小不一致
+		{Name: "4.jpg", Size: 50},
+		{Name: "5.jpg", Size: 300},
+		{Name: "missing.jpg", Size: 1},
+	}
+	got := ix.FindBackupMatches("lib1", "/lib1/backup", items)
+	want := []bool{true, true, false, true, false, false}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("item %d (%s): got %v, want %v", i, items[i].Name, got[i], want[i])
+		}
+	}
+}
