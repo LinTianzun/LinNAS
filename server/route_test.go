@@ -181,6 +181,9 @@ func TestRoutePolicyManifest(t *testing.T) {
 		"POST /api/hotspot":                 {user: true, viewer: false},
 		"GET /api/qr":                       {user: true, viewer: true},
 		"POST /api/system/open":             {user: true, viewer: false},
+		"GET /api/system/backup/status":     {user: false, viewer: false},
+		"POST /api/system/backup/run":       {user: false, viewer: false},
+		"POST /api/system/backup/verify":    {user: false, viewer: false},
 	}
 
 	s := &Server{}

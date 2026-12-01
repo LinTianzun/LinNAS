@@ -11,9 +11,8 @@ import (
 //  数据全部来自既有内存状态与 alerts.json,不新增持久化:
 //   - 磁盘/空间告警:alertStore(与 /api/alerts 同源,含已读状态);
 //   - 索引:媒体索引扫描状态 + 正文索引队列/错误;
-//   - 上传:当前进行中的上传会话数量。
-//  (异地备份状态在 Pro 由 s.backup 提供;当前项目尚未移植备份模块,
-//   故本聚合暂时不含备份项,待备份功能落地后再补上。)
+//   - 上传:当前进行中的上传会话数量;
+//   - 备份:异地备份健康状态(失败/超时/未配置)。
 // ============================================================
 
 // notificationItem 是通知中心里的一条统一通知。
@@ -99,6 +98,31 @@ func (s *Server) buildNotifications() notificationsResp {
 		}
 	}
 
+	if s.backup != nil && s.cfg != nil {
+		health := backupHealth(s)
+		var detail string
+		if run := s.backup.lastRun(); run != nil && !run.OK {
+			detail = run.Error
+		}
+		switch health {
+		case "failed":
+			resp.Items = append(resp.Items, notificationItem{
+				ID: "backup:failed", Type: "backup", Level: "error",
+				Title: "异地备份失败", Detail: detail, Time: now.Unix(), Link: "/storage", Active: true,
+			})
+		case "stale":
+			resp.Items = append(resp.Items, notificationItem{
+				ID: "backup:stale", Type: "backup", Level: "warn",
+				Title: "异地备份已超过预期时间", Detail: "请检查备份目标是否可用", Time: now.Unix(), Link: "/storage", Active: true,
+			})
+		case "unconfigured":
+			resp.Items = append(resp.Items, notificationItem{
+				ID: "backup:unconfigured", Type: "backup", Level: "warn",
+				Title: "异地备份已开启但未设置目标", Detail: "在「存储空间 → 备份」中填写备份目录", Time: now.Unix(), Link: "/storage", Active: true,
+			})
+		}
+	}
+
 	if s.uploads != nil {
 		if n := s.uploads.activeCount(); n > 0 {
 			resp.Items = append(resp.Items, notificationItem{
@@ -114,4 +138,26 @@ func (s *Server) buildNotifications() notificationsResp {
 // handleNotifications GET /api/notifications — 通知中心聚合入口。
 func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.buildNotifications())
+}
+
+// backupHealth 复刻 handleBackupStatus 的健康判定(避免为了一个字段去构造完整响应)。
+func backupHealth(s *Server) string {
+	if !s.cfg.BackupEnabled {
+		return "disabled"
+	}
+	if s.cfg.BackupTarget == "" {
+		return "unconfigured"
+	}
+	last := s.backup.lastRun()
+	if last != nil && !last.OK {
+		return "failed"
+	}
+	success := s.backup.lastSuccess()
+	if success != nil && time.Since(time.Unix(success.FinishedAt, 0)) >= backupStaleLimit(s.cfg) {
+		return "stale"
+	}
+	if success != nil {
+		return "ok"
+	}
+	return "idle"
 }

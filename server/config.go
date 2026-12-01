@@ -45,6 +45,16 @@ type Config struct {
 	SpaceMaxFileMB int `json:"spaceMaxFileMB,omitempty"`
 	// SpaceRetentionDays 对话消息保留天数;0 = 不自动删除。默认 0。
 	SpaceRetentionDays int `json:"spaceRetentionDays"`
+	// BackupEnabled 是否启用定时异地备份(仅应用状态,不含媒体文件)。
+	BackupEnabled bool `json:"backupEnabled"`
+	// BackupTarget 备份目标目录:本机绝对路径或 UNC 共享(如 \\NAS\backup)。
+	BackupTarget string `json:"backupTarget,omitempty"`
+	// BackupIntervalHours 自动备份间隔(小时),默认 24。
+	BackupIntervalHours int `json:"backupIntervalHours,omitempty"`
+	// BackupKeep 保留最近多少份归档,默认 7。
+	BackupKeep int `json:"backupKeep,omitempty"`
+	// BackupPassword 归档加密口令;空 = 不加密。接口只回传是否已设置。
+	BackupPassword string `json:"backupPassword,omitempty"`
 }
 
 // DisplayName 返回用于界面展示的服务器名(未设置则回退 "LinNAS")。
@@ -70,6 +80,9 @@ const (
 	defaultSpaceCriticalPercent = 3
 	defaultSpaceQuotaMB         = 10240
 	defaultSpaceMaxFileMB       = 5120
+
+	defaultBackupIntervalHours = 24
+	defaultBackupKeep          = 7
 )
 
 // Library is one registered storage location (e.g. H:\, I:\).

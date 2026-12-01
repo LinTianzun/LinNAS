@@ -28,6 +28,8 @@ type Server struct {
 	auth     *authStore
 	audit    *auditLog
 	inbox    *inboxStore
+	// backup 保存异地备份历史与单飞状态(DataDir/backup_history.json)。
+	backup *backupManager
 	shares   *shareStore
 	dup      *dupScanState
 	// alerts 保存空间/健康告警的首次出现时间与已读状态(DataDir/alerts.json)。
@@ -87,6 +89,7 @@ func NewServer(cfg *Config) *Server {
 		devices:        newDeviceRegistry(cfg.DataDir),
 		auth:           newAuthStore(cfg.DataDir, cfg.IdleLockMinutes),
 		inbox:          newInboxStore(cfg.DataDir),
+		backup:         newBackupManager(cfg.DataDir),
 		audit:          newAuditLog(cfg.DataDir),
 		shares:         newShareStore(cfg.DataDir),
 		dup:            newDupScanState(),

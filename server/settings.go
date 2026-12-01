@@ -30,6 +30,11 @@ func (s *Server) handleSettingsInfo(w http.ResponseWriter, r *http.Request) {
 		"indexRefreshSeconds":  s.cfg.IndexRefreshSeconds,
 		"spaceWarnPercent":     s.cfg.SpaceWarnPercent,
 		"spaceCriticalPercent": s.cfg.SpaceCriticalPercent,
+		"backupEnabled":        s.cfg.BackupEnabled,
+		"backupTarget":         s.cfg.BackupTarget,
+		"backupIntervalHours":  s.cfg.BackupIntervalHours,
+		"backupKeep":           s.cfg.BackupKeep,
+		"backupPasswordSet":    s.cfg.BackupPassword != "",
 	}
 	if s.index != nil {
 		st := s.index.Status()
@@ -55,6 +60,12 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		IndexRefreshSeconds  *int    `json:"indexRefreshSeconds"`
 		SpaceWarnPercent     *int    `json:"spaceWarnPercent"`
 		SpaceCriticalPercent *int    `json:"spaceCriticalPercent"`
+		BackupEnabled        *bool   `json:"backupEnabled"`
+		BackupTarget         *string `json:"backupTarget"`
+		BackupIntervalHours  *int    `json:"backupIntervalHours"`
+		BackupKeep           *int    `json:"backupKeep"`
+		BackupPassword       *string `json:"backupPassword"`
+		ClearBackupPassword  bool    `json:"clearBackupPassword"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, 400, "请求格式错误")
@@ -131,6 +142,53 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		s.cfg.SpaceCriticalPercent = p
 	}
+	if req.BackupEnabled != nil {
+		s.cfg.BackupEnabled = *req.BackupEnabled
+	}
+	if req.BackupTarget != nil {
+		target := strings.TrimSpace(*req.BackupTarget)
+		if target != "" {
+			// 提前创建并验证可写，避免保存后定时任务反复失败。
+			abs, err := prepareBackupTarget(target, s.cfg.DataDir)
+			if err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			target = abs
+		}
+		s.cfg.BackupTarget = target
+	}
+	if req.BackupIntervalHours != nil {
+		h := *req.BackupIntervalHours
+		if h < 1 {
+			h = 1
+		}
+		if h > 168 {
+			h = 168
+		}
+		s.cfg.BackupIntervalHours = h
+	}
+	if req.BackupKeep != nil {
+		k := *req.BackupKeep
+		if k < 1 {
+			k = 1
+		}
+		if k > 60 {
+			k = 60
+		}
+		s.cfg.BackupKeep = k
+	}
+	if req.ClearBackupPassword {
+		s.cfg.BackupPassword = ""
+	} else if req.BackupPassword != nil {
+		pw := strings.TrimSpace(*req.BackupPassword)
+		if r := []rune(pw); len(r) > 128 {
+			pw = string(r[:128])
+		}
+		if pw != "" {
+			s.cfg.BackupPassword = pw
+		}
+	}
 	if err := s.cfg.SaveConfig(); err != nil {
 		writeErr(w, 500, "保存配置失败: "+err.Error())
 		return
@@ -145,6 +203,11 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		"indexRefreshSeconds":  s.cfg.IndexRefreshSeconds,
 		"spaceWarnPercent":     s.cfg.SpaceWarnPercent,
 		"spaceCriticalPercent": s.cfg.SpaceCriticalPercent,
+		"backupEnabled":        s.cfg.BackupEnabled,
+		"backupTarget":         s.cfg.BackupTarget,
+		"backupIntervalHours":  s.cfg.BackupIntervalHours,
+		"backupKeep":           s.cfg.BackupKeep,
+		"backupPasswordSet":    s.cfg.BackupPassword != "",
 	})
 }
 

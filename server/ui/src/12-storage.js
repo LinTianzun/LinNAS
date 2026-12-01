@@ -100,7 +100,7 @@ $$("#storage-tabs button").forEach((b) => {
 
 // 供总览「快捷入口」等外部调用：切换存储页签并加载对应数据
 function setStorageTab(tab) {
-  if (tab !== "dups" && tab !== "trend" && tab !== "patrol" && tab !== "organize") tab = "large";
+  if (tab !== "dups" && tab !== "trend" && tab !== "patrol" && tab !== "organize" && tab !== "backup") tab = "large";
   state.storageTab = tab;
   $$("#storage-tabs button").forEach((x) => {
     x.classList.toggle("on", x.dataset.tab === state.storageTab);
@@ -113,6 +113,8 @@ function setStorageTab(tab) {
   if (patrolEl) patrolEl.hidden = state.storageTab !== "patrol";
   const orgEl = $("#storage-organize");
   if (orgEl) orgEl.hidden = state.storageTab !== "organize";
+  const backupEl = $("#storage-backup");
+  if (backupEl) backupEl.hidden = state.storageTab !== "backup";
   if (state.storageTab !== "patrol") stopPatrolPoll();
   if (state.storageTab !== "organize") stopOrganizePoll();
   loadStorageTab();
@@ -130,6 +132,7 @@ function loadStorageTab() {
   else if (state.storageTab === "trend") loadTrend();
   else if (state.storageTab === "patrol") loadPatrol();
   else if (state.storageTab === "organize") loadOrganize();
+  else if (state.storageTab === "backup") loadBackup();
   else loadStorageLarge();
 }
 
@@ -1300,5 +1303,167 @@ async function drillBreakdown(path) {
   crumb.appendChild(back);
   crumb.appendChild(ovEl("span", "bd-crumb-path", bd && bd.path ? bd.path : path));
   bdRenderCard(true, crumb);
+}
+
+// ============ 异地备份(backup)页签 ============
+const BACKUP_HEALTH_TEXT = {
+  disabled: "未启用",
+  unconfigured: "已启用,但未设置目标目录",
+  failed: "最近一次备份失败",
+  stale: "备份已超过预期时间未更新",
+  ok: "正常",
+  idle: "尚未备份",
+};
+
+async function loadBackup() {
+  const el = $("#storage-backup");
+  if (!el) return;
+  try {
+    const b = await api("/api/system/backup/status");
+    renderBackup(b);
+  } catch (e) {
+    el.innerHTML = `<div class="bd-empty">无法加载备份状态:${e.message || ""}</div>`;
+  }
+}
+
+function renderBackup(b) {
+  const el = $("#storage-backup");
+  el.innerHTML = "";
+  if (!b) return;
+
+  const card = ovEl("div", "bd-card");
+  const head = ovEl("div", "bd-head");
+  head.appendChild(ovEl("span", "bd-h", "异地备份"));
+  const health = ovEl("span", "bd-bk-health bd-bk-" + (b.health || "idle"), BACKUP_HEALTH_TEXT[b.health] || b.health || "");
+  head.appendChild(health);
+  card.appendChild(head);
+
+  // ---- 配置表单 ----
+  const form = ovEl("div", "bd-bk-form");
+
+  const row = (label, input) => {
+    const r = ovEl("label", "bd-bk-row");
+    r.appendChild(ovEl("span", "bd-bk-lb", label));
+    r.appendChild(input);
+    return r;
+  };
+  const mkInput = (type, value, ph) => {
+    const i = document.createElement("input");
+    i.type = type;
+    if (value !== undefined && value !== null) i.value = value;
+    if (ph) i.placeholder = ph;
+    return i;
+  };
+
+  const inTarget = mkInput("text", b.target || "", "\\\\NAS\\backup 或 D:\\backup");
+  const inInterval = mkInput("number", b.intervalHours || 24, "24");
+  inInterval.min = "1"; inInterval.max = "168";
+  const inKeep = mkInput("number", b.keep || 7, "7");
+  inKeep.min = "1"; inKeep.max = "60";
+  const inPw = mkInput("password", "", b.hasPassword ? "已设置(留空保持不变)" : "留空则不加密");
+  const chkEnabled = document.createElement("input");
+  chkEnabled.type = "checkbox"; chkEnabled.checked = !!b.enabled;
+
+  const enRow = ovEl("label", "bd-bk-row");
+  enRow.appendChild(ovEl("span", "bd-bk-lb", "启用自动备份"));
+  const enWrap = ovEl("span", "bd-bk-en");
+  enWrap.appendChild(chkEnabled);
+  enRow.appendChild(enWrap);
+  form.appendChild(enRow);
+  form.appendChild(row("备份目标目录", inTarget));
+  form.appendChild(row("备份间隔(小时)", inInterval));
+  form.appendChild(row("保留份数", inKeep));
+  form.appendChild(row("归档加密口令", inPw));
+
+  const btns = ovEl("div", "btns");
+  const mkBtn = (label, cls, fn) => {
+    const btn = ovEl("button", cls || "btn", label);
+    btn.onclick = fn;
+    return btn;
+  };
+  const btnSave = mkBtn("保存配置", "btn", async () => {
+    const body = {
+      backupEnabled: chkEnabled.checked,
+      backupTarget: inTarget.value.trim(),
+      backupIntervalHours: parseInt(inInterval.value, 10) || 24,
+      backupKeep: parseInt(inKeep.value, 10) || 7,
+    };
+    if (inPw.value.trim() !== "") body.backupPassword = inPw.value.trim();
+    try {
+      await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
+      toast("备份配置已保存");
+      loadBackup();
+    } catch (e) {
+      toast("保存失败:" + (e.message || ""), 3600);
+    }
+  });
+  const btnRun = mkBtn("立即备份", "btn", async () => {
+    if (!b.target) { toast("请先设置备份目标目录"); return; }
+    btnRun.disabled = true; btnRun.textContent = "备份中…";
+    try {
+      const r = await api("/api/system/backup/run", { method: "POST", body: "{}" });
+      if (r && r.ok) toast("备份完成:" + (r.file || ""));
+      else toast("备份失败:" + ((r && r.error) || "未知原因"), 4000);
+    } catch (e) {
+      toast("备份失败:" + (e.message || ""), 4000);
+    }
+    btnRun.disabled = false; btnRun.textContent = "立即备份";
+    loadBackup();
+  });
+  const btnVerify = mkBtn("校验归档", "btn", async () => {
+    try {
+      const r = await api("/api/system/backup/verify", { method: "POST", body: "{}" });
+      if (r && r.ok) toast("校验通过:" + (r.file || ""));
+      else toast("校验失败:" + ((r && r.error) || "未知原因"), 4000);
+    } catch (e) {
+      toast("校验失败:" + (e.message || ""), 4000);
+    }
+  });
+  btns.appendChild(btnSave);
+  btns.appendChild(btnRun);
+  btns.appendChild(btnVerify);
+  form.appendChild(btns);
+  card.appendChild(form);
+
+  // ---- 状态摘要 ----
+  const meta = ovEl("div", "bd-bk-meta");
+  const stat = (k, v) => {
+    const s = ovEl("span", "bd-bk-stat");
+    s.appendChild(ovEl("span", "bd-bk-stat-k", k));
+    s.appendChild(ovEl("span", "bd-bk-stat-v", v));
+    meta.appendChild(s);
+  };
+  stat("上次成功", b.lastSuccessAt ? fmtTime(b.lastSuccessAt) : "—");
+  stat("下次计划", b.nextRunAt ? fmtTime(b.nextRunAt) : "—");
+  stat("归档数量", (b.archiveCount || 0) + " 个");
+  stat("归档体积", fmtSize(b.archiveBytes || 0));
+  if (b.lastRun) {
+    stat("最近结果", (b.lastRun.ok ? "成功" : "失败") + (b.lastRun.files ? " · " + b.lastRun.files + " 文件" : ""));
+    if (!b.lastRun.ok && b.lastRun.error) stat("错误", b.lastRun.error);
+  }
+  card.appendChild(meta);
+
+  // ---- 历史 ----
+  const hist = b.history || [];
+  if (hist.length) {
+    card.appendChild(ovEl("div", "bd-h", "备份历史(最近 " + hist.length + " 次)"));
+    const list = ovEl("div", "bd-bk-hist");
+    hist.forEach((run) => {
+      const r = ovEl("div", "bd-bk-hitem" + (run.ok ? "" : " bad"));
+      const left = ovEl("span", "bd-bk-hleft");
+      left.appendChild(ovEl("span", "bd-bk-hok", run.ok ? "✓" : "✗"));
+      left.appendChild(ovEl("span", "bd-bk-hfile", run.file || run.id || ""));
+      r.appendChild(left);
+      const right = ovEl("span", "bd-bk-hright");
+      right.appendChild(ovEl("span", "bd-bk-hmeta", fmtTime(run.finishedAt)));
+      right.appendChild(ovEl("span", "bd-bk-hmeta", fmtSize(run.bytes || 0)));
+      if (run.encrypted) right.appendChild(ovEl("span", "bd-bk-henc", "加密"));
+      r.appendChild(right);
+      list.appendChild(r);
+    });
+    card.appendChild(list);
+  }
+
+  el.appendChild(card);
 }
 

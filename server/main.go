@@ -258,6 +258,8 @@ func main() {
 	srv.startDiscovery()
 	// 后台维护:回收站自动清理 + 转码缓存淘汰 + 过期保险箱会话清理
 	srv.startHousekeeping()
+	// 异地备份后台调度:每 5 分钟检查一次是否到点(启用且设置了目标目录才生效)。
+	srv.startBackupScheduler()
 
 	addr := srv.ListenAddr()
 	httpSrv := &http.Server{
