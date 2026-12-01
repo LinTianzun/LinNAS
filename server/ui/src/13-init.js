@@ -823,6 +823,8 @@ $("#btn-shares").onclick = showShares;
   renderHome();
   renderUserMenu();
   updateRoleUI();
+  bindNotify();
+  startNotifyPolling();
   // 托盘菜单「远程访问…」会打开 /ui/#remote;按锚点直达对应页面。
   if (location.hash === "#remote") showRemote();
   else if (!state.auth.multiUser || state.auth.session) showOverview();

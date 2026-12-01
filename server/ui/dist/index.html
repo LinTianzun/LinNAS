@@ -22,6 +22,20 @@
       <span class="led" id="conn-led"></span>
       <span id="conn-text">连接中…</span>
     </div>
+    <div class="notify-wrap" id="notify-wrap">
+      <button class="btn icon-btn" id="btn-notify" title="通知中心" aria-label="通知中心" aria-haspopup="true" aria-expanded="false"><span data-icon="bell"></span><span class="notify-badge" id="notify-badge" hidden></span></button>
+      <div class="notify-panel" id="notify-panel" hidden role="menu" aria-label="通知中心">
+        <div class="notify-head">
+          <span class="notify-title">通知中心</span>
+          <button class="notify-link" id="btn-notify-ack" disabled>全部已读</button>
+        </div>
+        <div class="notify-list" id="notify-list"></div>
+        <div class="notify-foot">
+          <button class="notify-link" id="btn-notify-refresh">刷新</button>
+          <button class="notify-link" id="btn-notify-close">关闭</button>
+        </div>
+      </div>
+    </div>
     <button class="btn icon-btn" id="btn-search" title="搜索 (Ctrl+K)"><span data-icon="search"></span></button>
     <button class="btn icon-btn" id="btn-keys" title="键盘快捷键 (?)" aria-label="键盘快捷键" style="font-weight:700">?</button>
     <div class="theme-wrap" id="theme-wrap">

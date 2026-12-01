@@ -53,6 +53,7 @@ func TestRoutePolicyManifest(t *testing.T) {
 		"POST /api/organize/undo":           {user: false, viewer: false},
 		"GET /api/alerts":                   {user: true, viewer: true},
 		"POST /api/alerts/ack":              {user: true, viewer: true},
+		"GET /api/notifications":            {user: true, viewer: true},
 		"GET /api/ls":                       {user: true, viewer: true},
 		"GET /api/size":                     {user: true, viewer: true},
 		"GET /api/info":                     {user: true, viewer: true},

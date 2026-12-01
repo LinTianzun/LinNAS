@@ -92,6 +92,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		// 告警记录:列表与标记已读(任意登录角色,只影响已读状态)
 		{Method: "GET", Pattern: "/api/alerts", Handler: s.handleAlerts, Role: roleAny},
 		{Method: "POST", Pattern: "/api/alerts/ack", Handler: s.handleAlertsAck, Role: roleAny},
+		{Method: "GET", Pattern: "/api/notifications", Handler: s.handleNotifications, Role: roleAny},
 		{Method: "GET", Pattern: "/api/ls", Handler: s.handleList, Role: roleAny},
 		{Method: "GET", Pattern: "/api/size", Handler: s.handleSize, Role: roleAny},
 		{Method: "GET", Pattern: "/api/info", Handler: s.handleInfo, Role: roleAny},

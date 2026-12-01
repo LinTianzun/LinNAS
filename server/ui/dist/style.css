@@ -1916,3 +1916,38 @@ dialog.wide { width: min(94vw, 600px); }
 .bd-crumb-back:hover { background: var(--surface); }
 .bd-crumb-path { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
+/* ============================================================ 通知中心(铃铛) */
+.notify-wrap { position: relative; }
+.notify-badge {
+  position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px;
+  padding: 0 4px; border-radius: 99px; background: var(--danger, #e05c4b);
+  color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+  box-shadow: 0 0 0 2px var(--panel); pointer-events: none;
+}
+.notify-panel {
+  position: absolute; right: 0; top: calc(100% + 8px); width: min(360px, 92vw);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-2); z-index: 60;
+  animation: menu-in .16s var(--ease-out); transform-origin: top right;
+}
+.notify-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.notify-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.notify-link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 4px; }
+.notify-link:hover { text-decoration: underline; }
+.notify-link:disabled { color: var(--faint); cursor: default; text-decoration: none; }
+.notify-list { max-height: min(420px, 60vh); overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.notify-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; background: none; border: 0; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.notify-item:hover { background: var(--bg-soft); }
+.notify-ic { flex-shrink: 0; width: 18px; height: 18px; margin-top: 1px; }
+.notify-ic svg.ic { width: 18px; height: 18px; color: var(--muted); }
+.notify-item--error .notify-ic svg.ic { color: var(--danger, #e05c4b); }
+.notify-item--warn .notify-ic svg.ic { color: #d9a13b; }
+.notify-item--success .notify-ic svg.ic { color: var(--ok, #4caf50); }
+.notify-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.notify-name { font-size: 13px; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notify-detail { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notify-meta { font-size: 11px; color: var(--faint); font-family: var(--font-mono); }
+.notify-empty { margin: 0; padding: 18px 12px; text-align: center; color: var(--faint); font-size: 13px; }
+.notify-foot { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+
+

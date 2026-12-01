@@ -59,6 +59,12 @@ const state = {
   breakdown: null,           // GET /api/storage/breakdown 的最近结果(空间构成卡片)
   breakdownGroup: "dir",     // dir | kind(空间构成按目录/按类型)
   breakdownSeq: 0,           // 防止并发请求把旧结果覆盖
+  // 通知中心(铃铛)
+  notifications: [],         // GET /api/notifications 的最近结果
+  notifyUnread: 0,           // 未读通知数(徽标显示)
+  notifySeq: 0,              // 防止并发请求把旧结果覆盖
+  notifyTimer: null,         // 通知轮询定时器
+  notifyOpen: false,         // 铃铛面板是否展开
   // 校验巡检(批次 2)
   patrolMode: "quick",       // quick | deep
   patrolTimer: null,         // 巡检状态轮询定时器
@@ -138,6 +144,10 @@ const ICONS = {
   next: { d: '<path d="M6 5v14l10-7z"/><path d="M18 5v14"/>' },
   user: { d: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>' },
   key: { d: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L20 3l1.5 1.5L19 6l1.5 1.5L19 9l1 1-8.3 8.3"/>' },
+  bell: { d: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>' },
+  "bell-off": { d: '<path d="M13.7 21a2 2 0 0 1-3.4 0"/><path d="M18 8a6 6 0 0 0-9.33-5"/><path d="M6.26 6.26A6 6 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M1 1l22 22"/>' },
+  alert: { d: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>' },
+  "chevrons-down": { d: '<path d="M7 6l5 5 5-5"/><path d="M7 13l5 5 5-5"/>' },
   list: { d: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>' },
   link: { d: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>' },
   globe: { d: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z"/>' },
