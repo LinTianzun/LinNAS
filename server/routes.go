@@ -68,6 +68,8 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "GET", Pattern: "/api/storage/large", Handler: s.handleStorageLarge, Role: roleAny},
 		{Method: "POST", Pattern: "/api/storage/duplicates/scan", Handler: s.handleStorageDupScan, Role: roleUser},
 		{Method: "GET", Pattern: "/api/storage/duplicates", Handler: s.handleStorageDupStatus, Role: roleAny},
+		// 空间构成:按顶层目录或文件类型聚合体积(支持 ?group=dir|kind&lib=&path=&limit= 二级下钻)
+		{Method: "GET", Pattern: "/api/storage/breakdown", Handler: s.handleStorageBreakdown, Role: roleAny},
 		// 存储空间趋势(按小时快照)与物理磁盘健康(支持 ?lib=<库ID> 按存储库过滤)
 		{Method: "GET", Pattern: "/api/storage/trend", Handler: s.handleStorageTrend, Role: roleAny},
 		{Method: "GET", Pattern: "/api/disks/health", Handler: s.handleDisksHealth, Role: roleAny},

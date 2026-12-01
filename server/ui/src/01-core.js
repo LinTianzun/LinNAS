@@ -56,6 +56,9 @@ const state = {
   diskHealthSeq: 0,          // 防止并发请求把旧结果追加两遍
   diskLib: "libs",           // 磁盘健康按存储库过滤: libs(已添加的存储库,默认) | all(全部磁盘) | 库 id
   storageLibs: [],           // /api/storage/summary 返回的库列表(磁盘健康下拉用)
+  breakdown: null,           // GET /api/storage/breakdown 的最近结果(空间构成卡片)
+  breakdownGroup: "dir",     // dir | kind(空间构成按目录/按类型)
+  breakdownSeq: 0,           // 防止并发请求把旧结果覆盖
   // 校验巡检(批次 2)
   patrolMode: "quick",       // quick | deep
   patrolTimer: null,         // 巡检状态轮询定时器

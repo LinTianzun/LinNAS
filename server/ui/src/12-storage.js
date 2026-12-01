@@ -144,6 +144,7 @@ async function loadStorageSummary() {
     el.innerHTML = `<div class="st-empty">${e.message || "索引未启用"}</div>`;
   }
   loadDiskHealth();
+  loadBreakdown();
 }
 function renderStorageSummary(s) {
   const el = $("#storage-overview");
@@ -1189,5 +1190,115 @@ function openOrganizeEditor(rule) {
     } catch (e) { toast("保存失败: " + e.message); }
   };
   dlg.showModal();
+}
+
+/* ============================================================ 空间构成(按目录/按类型) */
+async function loadBreakdown() {
+  const host = $("#storage-overview");
+  if (!host) return;
+  const seq = ++state.breakdownSeq;
+  const q = new URLSearchParams({ group: state.breakdownGroup, limit: String(12) });
+  let bd;
+  try {
+    bd = await api("/api/storage/breakdown?" + q.toString());
+  } catch (e) {
+    bd = null;
+  }
+  if (seq !== state.breakdownSeq) return; // 已有更新的请求,丢弃旧结果
+  state.breakdown = bd;
+  renderBreakdown();
+}
+
+function bdRenderRow(it, maxBytes) {
+  const row = document.createElement("div");
+  row.className = "bd-row" + ((it.dir || (it.key && it.key.indexOf("/") >= 0)) ? " bd-row--dir" : "");
+  const label = document.createElement("span"); label.className = "bd-label"; label.textContent = it.name || it.key;
+  const bar = document.createElement("div"); bar.className = "bd-bar";
+  const fill = document.createElement("div"); fill.className = "bd-fill";
+  fill.style.width = Math.max(2, Math.min(100, ((it.bytes || 0) / maxBytes) * 100)) + "%";
+  bar.appendChild(fill);
+  const meta = document.createElement("span"); meta.className = "bd-meta";
+  meta.textContent = fmtSize(it.bytes || 0) + " · " + (it.files || 0);
+  row.appendChild(label); row.appendChild(bar); row.appendChild(meta);
+  row.title = `${it.name || it.key}：${fmtSize(it.bytes || 0)}，${(it.files || 0)} 个文件`;
+  return row;
+}
+
+function bdRenderBody(bd, withDrill) {
+  const body = document.createElement("div"); body.className = "bd-body";
+  if (!bd) {
+    body.appendChild(ovEl("div", "bd-empty", "索引未启用或读取失败"));
+    return body;
+  }
+  const total = document.createElement("div"); total.className = "bd-total";
+  total.textContent = `共 ${fmtSize(bd.totalBytes || 0)} · ${(bd.totalFiles || 0).toLocaleString()} 个文件`;
+  body.appendChild(total);
+  const items = (bd.items || []).filter((it) => (it.bytes || 0) > 0);
+  if (!items.length) {
+    body.appendChild(ovEl("div", "bd-empty", "暂无可统计的文件"));
+    return body;
+  }
+  const list = document.createElement("div"); list.className = "bd-list";
+  const maxBytes = items.reduce((m, it) => Math.max(m, it.bytes || 0), 1);
+  items.forEach((it) => {
+    const row = bdRenderRow(it, maxBytes);
+    if (withDrill && state.breakdownGroup === "dir" && it.dir && it.key) {
+      row.classList.add("bd-row--click");
+      row.onclick = () => drillBreakdown(it.key);
+    }
+    list.appendChild(row);
+  });
+  body.appendChild(list);
+  return body;
+}
+
+function bdRenderCard(withDrill, crumb) {
+  const host = $("#storage-overview");
+  if (!host) return;
+  const old = $("#storage-breakdown");
+  if (old) old.remove();
+  const card = document.createElement("div"); card.className = "bd-card"; card.id = "storage-breakdown";
+  const head = document.createElement("div"); head.className = "bd-head";
+  head.appendChild(ovEl("span", "bd-h", "空间构成"));
+  const seg = document.createElement("div"); seg.className = "seg bd-group";
+  const mk = (v, label) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.className = "bd-gseg" + (state.breakdownGroup === v ? " on" : "");
+    b.setAttribute("role", "tab");
+    b.onclick = () => {
+      if (state.breakdownGroup === v) return;
+      state.breakdownGroup = v;
+      loadBreakdown();
+    };
+    return b;
+  };
+  seg.appendChild(mk("dir", "按目录"));
+  seg.appendChild(mk("kind", "按类型"));
+  head.appendChild(seg);
+  card.appendChild(head);
+  if (crumb) card.appendChild(crumb);
+  card.appendChild(bdRenderBody(state.breakdown, withDrill));
+  host.appendChild(card);
+}
+
+function renderBreakdown() {
+  bdRenderCard(true, null);
+}
+
+async function drillBreakdown(path) {
+  const seq = ++state.breakdownSeq;
+  const q = new URLSearchParams({ group: "dir", path: path, limit: String(12) });
+  let bd;
+  try { bd = await api("/api/storage/breakdown?" + q.toString()); }
+  catch (e) { bd = null; }
+  if (seq !== state.breakdownSeq) return;
+  state.breakdown = bd;
+  const crumb = document.createElement("div"); crumb.className = "bd-crumb";
+  const back = ovEl("button", "bd-crumb-back", "‹ 返回");
+  back.onclick = () => loadBreakdown();
+  crumb.appendChild(back);
+  crumb.appendChild(ovEl("span", "bd-crumb-path", bd && bd.path ? bd.path : path));
+  bdRenderCard(true, crumb);
 }
 

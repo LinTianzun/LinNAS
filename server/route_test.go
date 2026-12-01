@@ -35,6 +35,7 @@ func TestRoutePolicyManifest(t *testing.T) {
 		"POST /api/storage/duplicates/scan": {user: true, viewer: false},
 		"GET /api/storage/duplicates":       {user: true, viewer: true},
 		"GET /api/storage/trend":            {user: true, viewer: true},
+		"GET /api/storage/breakdown":        {user: true, viewer: true},
 		"GET /api/disks/health":             {user: true, viewer: true},
 		"POST /api/storage/patrol/start":    {user: true, viewer: false},
 		"GET /api/storage/patrol/status":    {user: true, viewer: true},
