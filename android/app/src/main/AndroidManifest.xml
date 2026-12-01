@@ -38,6 +38,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 系统分享入口:其他 App「分享到 LinNas」(纯文字→对话空间,文件→对话空间或上传队列) -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:label="分享到 LinNas"
+            android:theme="@style/Theme.LinNas"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <!-- 首次启动引导页 -->
         <activity android:name=".OnboardingActivity" android:exported="false" />
         <!-- 崩溃详情页 -->

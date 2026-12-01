@@ -1039,6 +1039,12 @@ class Sheet(private val ctx: Context, title: String, subtitle: String? = null) {
 
     fun isShowing(): Boolean = dialog.isShowing
 
+    /** 监听弹层被关闭(含点外部 / 返回键);主动 dismiss 时也会触发。 */
+    fun onDismiss(action: () -> Unit): Sheet {
+        dialog.setOnDismissListener { action() }
+        return this
+    }
+
     fun show() {
         dialog.show()
         // 内容通常比默认 peek 高:直接展开,避免只看到半屏还要手动上拖
