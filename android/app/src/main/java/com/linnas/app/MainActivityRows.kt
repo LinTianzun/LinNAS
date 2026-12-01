@@ -126,6 +126,10 @@ internal fun MainActivity.onRowMore(row: ListRow, anchor: View) {
     // 普通下载(单文件直下)与打包下载(ZIP)并存;目录只能打包下载。
     if (!e.isDir) actions += "下载" to { startDownload(client.rawUrl(vp, true), e.name, TransferStore.KIND_DOWNLOAD) }
     actions += "打包下载(ZIP)" to { downloadZip(vp, e) }
+    // 归档解压(ZIP / TAR / TAR.GZ / TGZ / GZ):需要写权限与可写目标目录。
+    if (!e.isDir && canWrite() && FileFilters.isExtractableArchive(e.name)) {
+        actions += "解压到…" to { showDirPicker { dest -> extractArchive(vp, e, dest) } }
+    }
     if (playable) {
         when (offline?.status) {
             OfflineStore.ST_DONE -> actions += "移除离线缓存" to { toggleOffline(vp, e) }
@@ -146,6 +150,68 @@ internal fun MainActivity.downloadZip(vp: String, e: Entry) {
     val base = (if (e.isDir) e.name else e.name.substringBeforeLast('.')).ifBlank { "下载" }
     val zipName = "$base.zip"
     startDownload(client.zipUrl(listOf(vp), zipName), zipName, TransferStore.KIND_ZIP)
+}
+
+/** 去掉归档扩展名作为解压子文件夹名,并替换 Windows 非法字符。 */
+internal fun MainActivity.archiveFolderName(name: String): String {
+    val lower = name.lowercase()
+    val cut = when {
+        lower.endsWith(".tar.gz") -> name.length - 7
+        lower.endsWith(".tgz") || lower.endsWith(".zip") || lower.endsWith(".tar") -> name.length - 4
+        lower.endsWith(".gz") -> name.length - 3
+        else -> name.length
+    }
+    val base = name.substring(0, cut)
+        .replace(Regex("[<>:\"/\\\\|?*\\u0000-\\u001f]"), "_")
+        .trim()
+        .trimEnd('.', ' ')
+    return base.ifBlank { "解压结果" }.take(100)
+}
+
+/** 归档解压到指定目录下的同名子文件夹,后台任务轮询进度。 */
+internal fun MainActivity.extractArchive(vp: String, e: Entry, dest: String) {
+    val subdir = archiveFolderName(e.name)
+    lifecycleScope.launch {
+        val id = try {
+            withContext(Dispatchers.IO) { client.archiveExtract(vp, dest, subdir) }
+        } catch (ex: Exception) {
+            toast("解压失败：${ex.message ?: "未知错误"}")
+            return@launch
+        }
+        toast("已开始解压到「$subdir」…")
+        var lastReport = 0L
+        while (true) {
+            kotlinx.coroutines.delay(800)
+            val st = try {
+                withContext(Dispatchers.IO) { client.archiveExtractStatus(id) }
+            } catch (ex: Exception) {
+                toast("解压进度查询失败：${ex.message ?: "未知错误"}")
+                return@launch
+            }
+            when (st.state) {
+                "running" -> {
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport >= 5000) {
+                        lastReport = now
+                        toast("正在解压：${st.done}/${st.total}")
+                    }
+                }
+                "done" -> {
+                    toast("解压完成：${st.done} 个文件")
+                    loadDir()
+                    return@launch
+                }
+                "canceled" -> {
+                    toast("已取消解压")
+                    return@launch
+                }
+                else -> {
+                    toast(st.error.ifBlank { "解压失败" })
+                    return@launch
+                }
+            }
+        }
+    }
 }
 
 /** 移入保险箱(移动语义):给出确认后调用,已解锁直接用会话 token,否则先密码解锁。 */

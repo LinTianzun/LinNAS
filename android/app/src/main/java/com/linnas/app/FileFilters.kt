@@ -13,6 +13,13 @@ object FileFilters {
     val AUDIO = setOf("mp3", "flac", "wav", "aac", "ogg", "m4a", "wma")
     val ARCHIVE = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
 
+    /** 服务端可预览 / 解压的归档扩展名(ZIP / TAR / TAR.GZ / TGZ / GZ)。 */
+    val EXTRACTABLE = setOf("zip", "tar", "tgz", "gz")
+
+    /** 是否为服务端支持的归档文件(按最后一段扩展名判断)。 */
+    fun isExtractableArchive(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in EXTRACTABLE
+
     const val KB = 1024L
     const val MB = 1024L * 1024
     const val GB = 1024L * 1024 * 1024

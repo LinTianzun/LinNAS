@@ -357,3 +357,13 @@ object ServerConfig {
         }
     }
 }
+
+/** 归档解压任务进度(/api/zip/extract/status);ZIP / TAR / TAR.GZ / TGZ / GZ 共用。 */
+data class ArchiveJob(
+    val id: String,
+    /** running / done / error / canceled */
+    val state: String,
+    val done: Int,
+    val total: Int,
+    val error: String,
+)

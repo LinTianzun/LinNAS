@@ -224,6 +224,11 @@ func (s *Server) apiRoutes() []apiRoute {
 
 		// 打包下载(文件夹/多选 → zip 流)
 		{Method: "GET", Pattern: "/api/zip", Handler: s.handleZip, Role: roleAny},
+		// 归档预览与安全解压(ZIP / TAR / TAR.GZ / TGZ / GZ)
+		{Method: "GET", Pattern: "/api/zip/list", Handler: s.handleZipList, Role: roleAny},
+		{Method: "POST", Pattern: "/api/zip/extract", Handler: s.handleZipExtract, Role: roleAny},
+		{Method: "GET", Pattern: "/api/zip/extract/status", Handler: s.handleZipExtractStatus, Role: roleAny},
+		{Method: "POST", Pattern: "/api/zip/extract/cancel", Handler: s.handleZipExtractCancel, Role: roleAny},
 
 		// Android 客户端在线更新(v1.8.0)
 		{Method: "GET", Pattern: "/api/app/version", Handler: s.handleAppVersion, Role: roleAny},

@@ -72,6 +72,8 @@ type Server struct {
 	spaceFail bool
 	// spaceEvents 向已连接的 Web / Android 推送对话空间变更(SSE)。
 	spaceEvents *spaceBroker
+	// zipJobs 保存 ZIP 解压后台任务(进度 / 取消 / 结果)。
+	zipJobs *zipJobManager
 }
 
 // NewServer creates the HTTP mux with all routes registered.
@@ -102,6 +104,7 @@ func NewServer(cfg *Config) *Server {
 		vaultEncryptCh: make(chan struct{}, 1),
 		vaultRoot:      resolveVaultDir(cfg),
 		spaceEvents:    newSpaceBroker(),
+		zipJobs:        newZipJobManager(),
 	}
 	// 统一后台任务框架(S3):每个 kind 独立持久化,保留最近 20 条结果。
 	s.jobs = NewJobManager(nil)

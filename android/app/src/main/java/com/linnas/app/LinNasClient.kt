@@ -1203,6 +1203,28 @@ class LinNasClient {
             if (name.isNotBlank()) put("name", name)
         })
 
+    /**
+     * 归档解压(服务端后台任务):POST /api/zip/extract。
+     * 支持 ZIP / TAR / TAR.GZ / TGZ / GZ,返回任务 ID。
+     */
+    fun archiveExtract(vpath: String, dest: String, subdir: String = ""): String {
+        val body = JSONObject().put("vpath", vpath).put("dest", dest)
+        if (subdir.isNotBlank()) body.put("subdir", subdir)
+        return JSONObject(post("/api/zip/extract", body.toString())).optString("id")
+    }
+
+    /** 查询归档解压任务进度:GET /api/zip/extract/status?id=。 */
+    fun archiveExtractStatus(id: String): ArchiveJob {
+        val o = JSONObject(get("/api/zip/extract/status", mapOf("id" to id)))
+        return ArchiveJob(
+            id = o.optString("id"),
+            state = o.optString("state"),
+            done = o.optInt("done"),
+            total = o.optInt("total"),
+            error = o.optString("error"),
+        )
+    }
+
     // ---- 活跃会话管理 ----
 
     /** GET /api/auth/sessions → 活跃会话(非管理员仅本人)。 */
