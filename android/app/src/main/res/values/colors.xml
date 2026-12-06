@@ -26,15 +26,18 @@
     <color name="t_blue_primary">#6EA8FE</color>
     <color name="t_blue_on_primary">#071021</color>
 
-    <!-- 主题 2:墨绿 -->
-    <color name="t_green_ink">#06100C</color>
-    <color name="t_green_surface">#0E1A15</color>
-    <color name="t_green_surface_high">#15241D</color>
-    <color name="t_green_outline">#23352B</color>
-    <color name="t_green_text">#E6F2EB</color>
-    <color name="t_green_text_dim">#8FA79A</color>
-    <color name="t_green_primary">#59D3A6</color>
-    <color name="t_green_on_primary">#04140D</color>
+    <!-- 主题 2:墨绿 对齐 design-proposal/DESIGN_SPEC.md §3.1 默认主题 ink
+         (深墨绿黑底 + 琥珀金强调 = LinNAS 品牌签名,与 Web 默认主题一致)。
+         表面取 spec 的 bg / s1 / s2 / line 精确值;强调色从薄荷绿改琥珀,
+         呼应 Web 的琥珀呼吸灯签名元素。 -->
+    <color name="t_green_ink">#0A0C0B</color>
+    <color name="t_green_surface">#101312</color>
+    <color name="t_green_surface_high">#141816</color>
+    <color name="t_green_outline">#20261F</color>
+    <color name="t_green_text">#E9EDE9</color>
+    <color name="t_green_text_dim">#97A199</color>
+    <color name="t_green_primary">#E6A33E</color>
+    <color name="t_green_on_primary">#1B1406</color>
 
     <!-- 主题 3:琥珀 -->
     <color name="t_amber_ink">#100D08</color>
@@ -78,7 +81,7 @@
 
     <!-- 主题预览色块(设置页主题选择器) -->
     <color name="sw_blue">#0B0D11</color>
-    <color name="sw_green">#06100C</color>
+    <color name="sw_green">#0A0C0B</color>
     <color name="sw_amber">#100D08</color>
     <color name="sw_mono">#E8F1ED</color>
     <color name="sw_light">#FFFFFF</color>

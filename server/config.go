@@ -6,7 +6,7 @@ import (
 )
 
 // Version of linNas server.
-const Version = "1.9.7"
+const Version = "1.9.8"
 
 // DefaultPort is the port linNas listens on by default.
 const DefaultPort = 52700

@@ -73,6 +73,7 @@ class FileListAdapter(
         when (row) {
             is ListRow.Lib -> {
                 h.icon.setImageResource(R.drawable.ic_cloud)
+                h.icon.contentDescription = "存储库图标"
                 h.name.text = row.lib.name
                 h.meta.text = row.lib.path + if (row.lib.readOnly) "  ·  只读" else ""
                 h.more.visibility = View.GONE
@@ -85,16 +86,18 @@ class FileListAdapter(
                 h.hide.visibility = if (hiddenFor?.invoke(e) == true) View.VISIBLE else View.GONE
                 if (e.isDir) {
                     h.icon.setImageResource(R.drawable.ic_folder)
+                    h.icon.contentDescription = "文件夹"
                     h.meta.text = "文件夹"
                 } else {
-                    val (iconRes, tint) = when (ext) {
-                        in VIDEO -> R.drawable.ic_video to R.attr.lPrimary
-                        in IMAGE -> R.drawable.ic_image to R.attr.lPrimary
-                        in AUDIO -> R.drawable.ic_music to R.attr.lPrimary
-                        else -> R.drawable.ic_file to R.attr.lTextDim
+                    val (iconRes, tint, label) = when (ext) {
+                        in VIDEO -> Triple(R.drawable.ic_video, R.attr.lPrimary, "视频")
+                        in IMAGE -> Triple(R.drawable.ic_image, R.attr.lPrimary, "图片")
+                        in AUDIO -> Triple(R.drawable.ic_music, R.attr.lPrimary, "音乐")
+                        else -> Triple(R.drawable.ic_file, R.attr.lTextDim, "文件")
                     }
                     h.icon.setImageResource(iconRes)
                     h.icon.imageTintList = ThemeColors.csl(ctx, tint)
+                    h.icon.contentDescription = label
                     val resume = resumeLabelFor(e.vpath ?: "")
                     h.meta.text = if (resume != null) resume
                     else fmtSize(e.size) + if (e.modTime > 0) "  ·  " + fmtDate(e.modTime) else ""
@@ -104,6 +107,7 @@ class FileListAdapter(
                         h.icon.visibility = View.GONE
                         h.thumb.visibility = View.VISIBLE
                         h.thumb.load(thumbUrlFor(fullVpath)) { crossfade(true) }
+                        h.thumb.contentDescription = "缩略图"
                     }
                 }
             }

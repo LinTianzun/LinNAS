@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI-A2: 页面向底部滑出(用于返回)。 -->
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="200"
+    android:fromYDelta="0%"
+    android:toYDelta="8%"
+    android:interpolator="@android:anim/accelerate_interpolator" />

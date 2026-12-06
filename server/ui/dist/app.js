@@ -673,12 +673,16 @@ $("#btn-inbox-copy").onclick = () => copyText($("#inbox-link").value);
 $("#btn-inbox-done-ok").onclick = () => $("#dlg-inbox-done").close();
 /* ============================================================ 主题（6 套 + 跟随系统） */
 const THEMES = [
-  { id: "dark",  name: "墨绿", swatch: "#06100C", dark: true,  meta: "#0b0d0c" },
-  { id: "blue",  name: "墨蓝", swatch: "#0B0D11", dark: true,  meta: "#0B0D11" },
-  { id: "amber", name: "琥珀", swatch: "#100D08", dark: true,  meta: "#100D08" },
-  { id: "light", name: "云白", swatch: "#F4F6FA", dark: false, meta: "#f5f3ee" },
-  { id: "mono",  name: "青瓷", swatch: "#E8F1ED", dark: false, meta: "#E8F1ED" },
-  { id: "warm",  name: "暖沙", swatch: "#FAF6F1", dark: false, meta: "#FAF6F1" },
+  { id: "dark",     name: "墨绿",   swatch: "#06100C", dark: true,  meta: "#0b0d0c" },
+  { id: "blue",     name: "墨蓝",   swatch: "#0B0D11", dark: true,  meta: "#0B0D11" },
+  { id: "amber",    name: "琥珀",   swatch: "#100D08", dark: true,  meta: "#100D08" },
+  { id: "graphite", name: "石墨紫", swatch: "#0F0D14", dark: true,  meta: "#0F0D14" },
+  { id: "forest",   name: "森林绿", swatch: "#0A120E", dark: true,  meta: "#0A120E" },
+  { id: "light",    name: "云白",   swatch: "#F4F6FA", dark: false, meta: "#f5f3ee" },
+  { id: "mono",     name: "青瓷",   swatch: "#E8F1ED", dark: false, meta: "#E8F1ED" },
+  { id: "warm",     name: "暖沙",   swatch: "#FAF6F1", dark: false, meta: "#FAF6F1" },
+  { id: "papyrus",  name: "纸莎草", swatch: "#F6F0E4", dark: false, meta: "#F6F0E4" },
+  { id: "minimal",  name: "极简灰", swatch: "#F4F4F5", dark: false, meta: "#F4F4F5" },
 ];
 function resolvedTheme() {
   if (state.theme === "system") return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
@@ -997,6 +1001,9 @@ async function loadOverview() {
     renderOverview(state.overview);
     loadOverviewSparkline(seq); // 异步补绘趋势；接口不可用时静默跳过
     loadOverviewHealth(seq);   // 异步补绘磁盘健康剩余可用
+    loadOverviewDevices(seq);  // 异步补绘设备连接
+    loadOverviewTransfers(seq); // 异步补绘传输中(上传队列+整理作业)
+    loadOverviewPatrol(seq);   // 异步补绘校验巡检状态(系统状态行)
   } catch (e) {
     state.overview = null;
     if (sub) sub.textContent = "无法读取总览数据";
@@ -1112,14 +1119,10 @@ function renderOverview(ov) {
       { ic: "monitor", l: "活跃设备", v: String(devices.count || 0), tone: "" },
     ];
     for (const it of items) {
+      // 设计规范 §7.2：KPI 为纯数字卡，无图标圆、无色块（原则 3）
       const tile = ovEl("div", "ov-kpi");
-      const ic = ovEl("div", "ov-kpi-ic" + (it.tone ? " " + it.tone : ""));
-      ic.innerHTML = svgIcon(it.ic);
-      tile.appendChild(ic);
-      const txt = ovEl("div", "ov-kpi-txt");
-      txt.appendChild(ovEl("div", "ov-kpi-v", it.v));
-      txt.appendChild(ovEl("div", "ov-kpi-l", it.l));
-      tile.appendChild(txt);
+      tile.appendChild(ovEl("div", "ov-kpi-l", it.l));
+      tile.appendChild(ovEl("div", "ov-kpi-v", it.v));
       kpis.appendChild(tile);
     }
   }
@@ -1201,11 +1204,14 @@ function renderOverview(ov) {
       ["系统版本", ov.version || state.version || "—"],
       ["索引状态", idx ? (idx.scanning ? "扫描中" : (idx.fileCount ? "已就绪" : "未扫描")) : "未启用"],
       ["上次索引", idx && idx.lastScan ? fmtTime(idx.lastScan) : "—"],
+      ["校验巡检", ""], // 值由 loadOverviewPatrol 异步填充
     ];
     for (const r of rows) {
       const line = ovEl("div", "ov-sys-row");
       line.appendChild(ovEl("span", "k", r[0]));
-      line.appendChild(ovEl("span", "v", r[1]));
+      const v = ovEl("span", "v", r[1]);
+      if (r[0] === "校验巡检") v.id = "ov-patrol-v";
+      line.appendChild(v);
       sys.appendChild(line);
     }
     content.appendChild(sys);
@@ -1254,6 +1260,82 @@ function renderOverview(ov) {
       actBody.appendChild(log);
     }
   }
+}
+
+/* 设备连接：异步补绘，展示最近访问的设备 + 在线状态(spec §7.17) */
+async function loadOverviewDevices(seq) {
+  const body = $("#ov-devices-body");
+  if (!body) return;
+  try {
+    const list = await api("/api/devices");
+    if (seq !== state.overviewSeq) return;
+    body.innerHTML = "";
+    const items = Array.isArray(list) ? list : [];
+    if (!items.length) { body.appendChild(ovEl("div", "ov-empty", "暂无设备记录")); return; }
+    const now = Date.now() / 1000;
+    const ONLINE = 5 * 60; // 5 分钟内有访问视为在线
+    const listEl = ovEl("div", "ov-dev");
+    for (const d of items.slice(0, 4)) {
+      const online = (now - (d.last || 0)) < ONLINE;
+      const row = ovEl("div", "ov-dev-row");
+      row.appendChild(ovEl("span", "ov-dev-dot" + (online ? " on" : ""), ""));
+      const meta = ovEl("div", "ov-dev-meta");
+      meta.appendChild(ovEl("div", "ov-dev-name", d.alias || d.name || deviceName(d.ua) || "未知设备"));
+      meta.appendChild(ovEl("div", "ov-dev-sub", `${d.ip || "—"} · 访问 ${d.count || 0} 次 · 最近 ${fmtTime(d.last)}`));
+      row.appendChild(meta);
+      row.appendChild(ovEl("span", "ov-dev-state" + (online ? " on" : ""), online ? "在线" : "离线"));
+      listEl.appendChild(row);
+    }
+    body.appendChild(listEl);
+  } catch (e) {
+    if (seq !== state.overviewSeq) return;
+    body.innerHTML = "";
+    body.appendChild(ovEl("div", "ov-empty", "设备信息暂不可用"));
+  }
+}
+
+/* 传输中：上传队列 + 运行中的整理作业，纯读 state 实时刷新(spec §7.17) */
+function renderOverviewTransfers() {
+  const body = $("#ov-transfers-body");
+  if (!body) return;
+  const active = (state.uploading || []).filter((t) => t.state !== "完成" && !t.state.startsWith("失败") && t.state !== "已取消");
+  const org = state.organizeStatus && state.organizeStatus.running ? state.organizeStatus : null;
+  body.innerHTML = "";
+  if (!active.length && !org) { body.appendChild(ovEl("div", "ov-empty", "当前没有进行中的传输")); return; }
+  const list = ovEl("div", "ov-tr");
+  for (const t of active) {
+    const pct = t.size ? Math.min(100, Math.round((t.sent / t.size) * 100)) : 0;
+    const row = ovEl("div", "ov-tr-row");
+    row.appendChild(ovEl("div", "ov-tr-name", t.file && t.file.name ? t.file.name : "上传"));
+    const bar = ovEl("div", "ov-tr-bar");
+    const fill = document.createElement("i"); fill.style.width = pct + "%"; bar.appendChild(fill);
+    row.appendChild(bar);
+    const speedTxt = t.speed > 0 ? " · " + fmtSize(t.speed) + "/s" : "";
+    row.appendChild(ovEl("div", "ov-tr-meta", `${t.state}${speedTxt} · ${fmtSize(t.sent)} / ${fmtSize(t.size)}`));
+    list.appendChild(row);
+  }
+  if (org) {
+    const pct = org.total > 0 ? Math.round((org.done / org.total) * 100) : 0;
+    const row = ovEl("div", "ov-tr-row");
+    row.appendChild(ovEl("div", "ov-tr-name", "自动整理"));
+    const bar = ovEl("div", "ov-tr-bar");
+    const fill = document.createElement("i"); fill.style.width = pct + "%"; bar.appendChild(fill);
+    row.appendChild(bar);
+    row.appendChild(ovEl("div", "ov-tr-meta", `${org.done}/${org.total} · ${pct}%`));
+    list.appendChild(row);
+  }
+  body.appendChild(list);
+}
+
+async function loadOverviewTransfers(seq) {
+  const body = $("#ov-transfers-body");
+  if (!body) return;
+  try {
+    const st = await api("/api/organize/status");
+    if (seq !== state.overviewSeq) return;
+    state.organizeStatus = st || null;
+  } catch (e) { /* 整理状态不可用时忽略,仍显示上传队列 */ }
+  if (seq === state.overviewSeq) renderOverviewTransfers();
 }
 
 /* 存储趋势：异步补绘 sparkline 与周增量 */
@@ -1321,6 +1403,29 @@ async function loadOverviewHealth(seq) {
   }
 }
 
+/* 校验巡检：异步补绘系统状态里的「校验巡检」行（spec §9.2），/api/storage/patrol/status */
+async function loadOverviewPatrol(seq) {
+  const v = $("#ov-patrol-v");
+  if (!v) return;
+  try {
+    const st = (await api("/api/storage/patrol/status")) || {};
+    if (seq !== state.overviewSeq) return;
+    if (st.running) {
+      const pct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
+      v.textContent = `巡检中 ${st.done}/${st.total} · ${pct}%`;
+    } else if (st.finishedAt) {
+      const bad = (st.changed || []).length + (st.missing || []).length + (st.failed || []).length;
+      const when = fmtTime(st.finishedAt);
+      v.textContent = bad > 0 ? `上次 ${when} · ${bad} 项异常` : `上次 ${when} · 无异常`;
+    } else {
+      v.textContent = "未运行";
+    }
+  } catch (e) {
+    if (seq !== state.overviewSeq) return;
+    v.textContent = "—";
+  }
+}
+
 $("#btn-overview").onclick = () => showOverview();
 $("#btn-overview-refresh").onclick = () => loadOverview();
 const ovActivityAll = $("#ov-activity-all");
@@ -1329,6 +1434,8 @@ if (ovActivityAll) ovActivityAll.onclick = (e) => {
   if (state.auth && state.auth.multiUser && state.auth.role !== "admin") { toast("仅管理员可查看操作日志"); return; }
   showAudit();
 };
+const ovDevicesAll = $("#ov-devices-all");
+if (ovDevicesAll) ovDevicesAll.onclick = (e) => { e.preventDefault(); showDevices(); };
 const sideLibsHead = document.querySelector('.side-head-btn[data-nav="libs"]');
 if (sideLibsHead) {
   const goHome = () => showHome();
@@ -2625,6 +2732,8 @@ function renderUploads() {
     }
     list.appendChild(div);
   }
+  // 总览页「传输中」卡跟随上传进度实时刷新(spec §7.17)
+  if (state.view === "overview") renderOverviewTransfers();
 }
 $("#up-clear").onclick = () => {
   state.uploading = state.uploading.filter((t) => t.state !== "完成" && !t.state.startsWith("失败") && t.state !== "已取消");
@@ -4071,6 +4180,7 @@ function setMusicPlaying(playing) {
   if (btn) btn.innerHTML = svgIcon(playing ? "pause" : "play");
   if (playing) startRotation(); else stopRotation();
   const eq = $("#music-eq"); if (eq) eq.classList.toggle("on", playing);
+  const mini = $("#mini-player"); if (mini) mini.classList.toggle("playing", playing); // 呼吸灯签名(spec §8)
   const cur = $("#music-list li.playing .ml-idx");
   if (cur) cur.textContent = (playing && musicState.index >= 0) ? "♪" : String(musicState.index + 1);
   updateMiniPlayer();

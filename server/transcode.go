@@ -13,8 +13,19 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
+
+// transcodeCopyBuf 复用转码流的读取缓冲(512 KiB),减少从 ffmpeg 管道
+// 读取时的系统调用次数。转码输出动辄数百 MB,默认 io.Copy 的 32 KiB 缓冲
+// 会产生大量小读取;复用缓冲避免每个转码请求重新分配大块内存。
+var transcodeCopyBuf = sync.Pool{
+	New: func() any {
+		b := make([]byte, 512<<10)
+		return &b
+	},
+}
 
 // streamVideo transcodes a video with ffmpeg while streaming it to the client.
 // When the request starts from the beginning (no ?t= seek), the output is also
@@ -114,7 +125,10 @@ func (s *Server) streamVideo(w http.ResponseWriter, r *http.Request, abs string,
 		dst = io.MultiWriter(w, pf)
 	}
 	fw := &flushWriter{w: dst, f: flusher}
-	n, copyErr := io.Copy(fw, stdout)
+	// 复用 512 KiB 缓冲,减少从 ffmpeg 管道读取的系统调用次数。
+	buf := transcodeCopyBuf.Get().(*[]byte)
+	n, copyErr := io.CopyBuffer(fw, stdout, *buf)
+	transcodeCopyBuf.Put(buf)
 	close(stop)
 	waitErr := cmd.Wait()
 	// 硬件编码器运行期失败(探测通过但真实转码报错)时拉黑,使后续请求回退 libx264。

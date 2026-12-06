@@ -25,13 +25,13 @@
 .pager-qwrap input {
   flex: 1 1 auto; min-width: 0;
   background: transparent; border: 0; color: var(--text);
-  font: inherit; font-size: 13.5px; outline: none;
+  font: inherit; font-size: var(--fs-md); outline: none;
 }
 .pager-qwrap input::placeholder { color: var(--faint); }
 .pager-actionsel {
   background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius-sm);
-  padding: 6px 10px; font: inherit; font-size: 13px;
+  padding: 6px 10px; font: inherit; font-size: var(--fs-md);
   cursor: pointer; max-width: 200px;
 }
 .pager-actionsel:hover { border-color: var(--line-2); background: var(--panel-2); }
@@ -40,7 +40,7 @@
 .pager {
   display: flex; align-items: center; gap: 6px;
   flex-wrap: wrap; margin: 12px 0 4px;
-  font-size: 12.5px; color: var(--muted);
+  font-size: var(--fs-sm); color: var(--muted);
 }
 .pager-info {
   font-variant-numeric: tabular-nums;
@@ -49,7 +49,7 @@
 .pager-btn {
   background: var(--panel); color: var(--muted);
   border: 1px solid var(--line); border-radius: var(--radius-sm);
-  padding: 4px 11px; font: inherit; font-size: 12.5px;
+  padding: 4px 11px; font: inherit; font-size: var(--fs-sm);
   cursor: pointer; min-width: 32px;
   transition: color .15s, background .15s, border-color .15s;
 }
@@ -64,7 +64,7 @@
 .pager-size {
   background: var(--panel); color: var(--muted);
   border: 1px solid var(--line); border-radius: var(--radius-sm);
-  padding: 4px 8px; font: inherit; font-size: 12.5px;
+  padding: 4px 8px; font: inherit; font-size: var(--fs-sm);
   cursor: pointer; margin-left: 4px;
 }
 .pager-size:hover { border-color: var(--line-2); color: var(--text); }
@@ -89,7 +89,7 @@
   display: flex; align-items: center; gap: 10px;
 }
 .mplaylist-label {
-  font-size: 12px; font-weight: 600; color: var(--text);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text);
   letter-spacing: .02em;
 }
 .mplaylist-new {
@@ -103,7 +103,7 @@
 }
 .mplaylist-chip {
   display: inline-flex; align-items: center; gap: 6px;
-  font: inherit; font-size: 11.5px; color: var(--muted);
+  font: inherit; font-size: var(--fs-xs); color: var(--muted);
   background: var(--panel); border: 1px solid var(--line);
   border-radius: 999px; padding: 3px 10px; cursor: pointer;
   transition: color .15s, background .15s, border-color .15s;
@@ -114,12 +114,12 @@
 }
 .mplaylist-chip-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mplaylist-chip-count {
-  font-size: 10.5px; font-variant-numeric: tabular-nums;
+  font-size: var(--fs-2xs); font-variant-numeric: tabular-nums;
   padding: 0 6px; border-radius: 999px;
   background: var(--panel-2); color: var(--faint);
 }
 .mplaylist-chip.on .mplaylist-chip-count { background: var(--accent); color: var(--accent-ink); }
-.mplaylist-tip { font-size: 11.5px; color: var(--faint); }
+.mplaylist-tip { font-size: var(--fs-xs); color: var(--faint); }
 
 .mplaylist-tools {
   display: flex; flex-wrap: wrap; gap: 8px;
@@ -127,7 +127,7 @@
 }
 .mplaylist-tools .btn {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: 12px; padding: 4px 10px;
+  font-size: var(--fs-sm); padding: 4px 10px;
 }
 .mplaylist-tools .btn svg.ic { width: 13px; height: 13px; }
 
@@ -140,15 +140,15 @@
   display: flex; flex-direction: column; gap: 2px;
 }
 .mplaylist-menu-head {
-  font-size: 11px; color: var(--faint);
+  font-size: var(--fs-xs); color: var(--faint);
   padding: 4px 10px 6px; border-bottom: 1px solid var(--line-soft);
   margin-bottom: 2px;
 }
-.mplaylist-menu-tip { font-size: 12px; color: var(--faint); padding: 8px 10px; }
+.mplaylist-menu-tip { font-size: var(--fs-sm); color: var(--faint); padding: 8px 10px; }
 .mplaylist-menu-item {
   display: flex; align-items: center; gap: 8px;
   border: 0; background: none; color: var(--text);
-  font: inherit; font-size: 13px; text-align: left;
+  font: inherit; font-size: var(--fs-md); text-align: left;
   padding: 8px 10px; border-radius: 8px; cursor: pointer;
 }
 .mplaylist-menu-item:hover { background: var(--bg-soft); color: var(--accent); }
@@ -157,7 +157,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mplaylist-menu-count {
-  font-size: 10.5px; color: var(--faint);
+  font-size: var(--fs-2xs); color: var(--faint);
   font-variant-numeric: tabular-nums; flex: 0 0 auto;
 }
 .mplaylist-menu-new { color: var(--accent); border-top: 1px solid var(--line-soft); margin-top: 2px; border-radius: 0 0 8px 8px; }
@@ -172,7 +172,7 @@
 .music-list .ml-ops .ml-add,
 .music-list .ml-ops .ml-remove {
   width: 22px; height: 22px; display: grid; place-items: center;
-  border-radius: 6px; font-size: 12px; line-height: 1;
+  border-radius: 6px; font-size: var(--fs-sm); line-height: 1;
   color: var(--faint); cursor: pointer;
   transition: color .15s, background .15s, transform .15s;
 }

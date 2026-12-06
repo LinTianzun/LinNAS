@@ -1,7 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- ===== UI-A2: 全局窗口转场动效 =====
+         挂在 3 个基主题上(墨蓝/月白/播放页),其余主题继承即可全覆盖。
+         尊重系统「移除动画」:开发者选项关闭动画时,windowAnimationStyle 自动失效。 -->
+    <style name="WindowAnimations.LinNas" parent="">
+        <!-- 前进:新页从右滑入,旧页向左淡出 -->
+        <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
+        <item name="android:activityOpenExitAnimation">@anim/fade_out</item>
+        <!-- 返回:上层页向右滑出,下层页淡入 -->
+        <item name="android:activityCloseEnterAnimation">@anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/slide_out_right</item>
+        <!-- 任务切换 -->
+        <item name="android:taskOpenEnterAnimation">@anim/fade_in</item>
+        <item name="android:taskOpenExitAnimation">@anim/fade_out</item>
+        <item name="android:taskCloseEnterAnimation">@anim/fade_in</item>
+        <item name="android:taskCloseExitAnimation">@anim/fade_out</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/fade_in</item>
+        <item name="android:taskToFrontExitAnimation">@anim/fade_out</item>
+    </style>
+
+    <!-- 播放页:全屏沉浸,从底部滑入/滑出 -->
+    <style name="WindowAnimations.LinNas.Player" parent="">
+        <item name="android:activityOpenEnterAnimation">@anim/slide_in_bottom</item>
+        <item name="android:activityOpenExitAnimation">@anim/fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/slide_out_bottom</item>
+        <item name="android:taskOpenEnterAnimation">@anim/slide_in_bottom</item>
+        <item name="android:taskOpenExitAnimation">@anim/fade_out</item>
+        <item name="android:taskCloseEnterAnimation">@anim/fade_in</item>
+        <item name="android:taskCloseExitAnimation">@anim/slide_out_bottom</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/slide_in_bottom</item>
+        <item name="android:taskToFrontExitAnimation">@anim/fade_out</item>
+    </style>
+
     <!-- ===== 主题 1:墨蓝(深色) ===== -->
     <style name="Theme.LinNas" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/WindowAnimations.LinNas</item>
         <item name="lInk">@color/t_blue_ink</item>
         <item name="lSurface">@color/t_blue_surface</item>
         <item name="lSurfaceHigh">@color/t_blue_surface_high</item>
@@ -122,6 +156,7 @@
 
     <!-- ===== 主题 5:云白(浅色) ===== -->
     <style name="Theme.LinNas.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/WindowAnimations.LinNas</item>
         <item name="lInk">@color/t_light_ink</item>
         <item name="lSurface">@color/t_light_surface</item>
         <item name="lSurfaceHigh">@color/t_light_surface_high</item>
@@ -182,6 +217,7 @@
 
     <!-- ===== 播放页(始终纯黑,不随主题) ===== -->
     <style name="Theme.LinNas.Player" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/WindowAnimations.LinNas.Player</item>
         <item name="colorPrimary">#FFFFFF</item>
         <item name="colorOnPrimary">#000000</item>
         <item name="colorSurface">#000000</item>

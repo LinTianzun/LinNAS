@@ -1,6 +1,6 @@
 # LinNAS — 本地云盘/NAS 方案与版本路线图
 
-> 当前组件版本（2026-11-29）：Windows 服务端 **1.9.7**；Android 客户端 **1.8.18**（`versionCode` 27）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
+> 当前组件版本（2026-12-03）：Windows 服务端 **1.9.8**；Android 客户端 **1.8.19**（`versionCode` 28）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
 
 > 下文保留早期技术决策与里程碑记录；历史版本号描述当时状态，不代表当前版本。
 
@@ -582,3 +582,21 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
 - `LinNasClient.kt`（`Prefs`）新增 `KEY_ONBOARDED="onboarded"`、`onboarded()` / `setOnboarded()`；`AndroidManifest.xml` 注册 `OnboardingActivity`（`exported=false`）。
 
 **验证**：`go build/vet/test`、Android `:app:compileDebugKotlin` / `:app:assembleDebug` / `:app:testDebugUnitTest` 全绿。
+
+### M24 双端设计系统落地第一批：Web 字号令牌 + Android 转场动效（2026-12-03，服务端 1.9.8 + Android 1.8.19/28）
+> 状态：已实现、双端构建与单测通过。对应 [UI_AUDIT_AND_BACKLOG.md](docs/UI_AUDIT_AND_BACKLOG.md) 的 UI-A1 / UI-A2（本次审查的两个最大缺口）。
+
+**背景**：双端 UI 审查（[UI_AUDIT_AND_BACKLOG.md](docs/UI_AUDIT_AND_BACKLOG.md)）发现——Web 动效/无障碍好但**字号是唯一没 token 化的维度**（261 处裸 px 含半像素）；Android token 体系完整但**动效几乎为零**（无 `res/anim/`、无页面转场）。本批补齐这两个最大缺口。
+
+**服务端 1.9.8 — UI-A1 Web 字号令牌化**
+- `server/ui/dist/style.css` 的 `:root` 新增 8 档语义字号令牌：`--fs-2xs:11px / --fs-xs:12px / --fs-sm:13px / --fs-md:14px / --fs-base:15px / --fs-lg:17px / --fs-xl:22px / --fs-display:30px`，与既有间距/圆角/阴影令牌对齐。
+- 全量裸 px 字号（含 `11.5/13.5/14.5px` 半像素）改为 `var(--fs-*)`；归并映射：9.5/10/10.5→2xs、11/11.5→xs、12/12.5→sm、13/13.5→md、14/14.5/15→base、16–19→lg、21–24→xl、30→display。`features.css` 同步；`body` 字体简写改 `font: var(--fs-base)/1.5 var(--font-ui)`。
+- 使用分布：`--fs-sm` 89 / `--fs-xs` 71 / `--fs-md` 64 / `--fs-base` 22 / `--fs-2xs` 12 / `--fs-lg` 11 / `--fs-xl` 6 / `--fs-display` 1。纯 CSS 改动、像素值归并到最近档位、视觉基本不变。
+
+**Android 1.8.19 (28) — UI-A2 全局页面转场**
+- 新增 `res/anim/` 六个补间动画：`fade_in` / `fade_out` / `slide_in_right` / `slide_out_right` / `slide_in_bottom` / `slide_out_bottom`（200–240ms、decelerate/accelerate 插值器）。
+- `themes.xml` 定义 `WindowAnimations.LinNas`（前进从右滑入、返回向右滑出、任务切换淡入淡出）与 `WindowAnimations.LinNas.Player`（播放页全屏沉浸、从底部滑入/滑出），通过 `android:windowAnimationStyle` 挂到三基主题（墨蓝 / 月白 / 播放页），其余主题自动继承，全覆盖。
+- **关键坑**：带点号的 style 名（`WindowAnimations.LinNas`）必须显式写 `parent=""`，否则 AAPT 把 `WindowAnimations` 当隐式父级去找而报「resource not found」。
+- 尊重系统「移除动画」设置（开发者选项关闭动画时 `windowAnimationStyle` 自动失效）。
+
+**验证**：服务端 `go test ./...` 全绿（UI 内嵌、build 须成功）；Android `:app:processDebugResources` / `:app:testDebugUnitTest` BUILD SUCCESSFUL（仅原有 Mdns/OfflineDownloader/ImageActivity Movie 弃用告警）。设计提案与完整规范见 `design-proposal/`（`web-premium.html` 17 界面 / `android-premium.html` 12 屏 / `themes.html` 10 主题对比 / `DESIGN_SPEC.md` 644 行）。

@@ -56,6 +56,7 @@ class FileGridAdapter(
                 h.thumb.scaleType = ImageView.ScaleType.CENTER
                 h.thumb.imageTintList = ThemeColors.csl(ctx, R.attr.lPrimary)
                 h.thumb.setBackgroundColor(ThemeColors.color(ctx, R.attr.lSurfaceHigh))
+                h.thumb.contentDescription = "存储库图标"
             }
             is ListRow.FileRow -> {
                 val e = row.e
@@ -65,18 +66,20 @@ class FileGridAdapter(
                 val fullVpath = e.vpath ?: if (basePath.isNotEmpty()) "$basePath/${e.name}" else ""
                 if (!e.isDir && (ext in FileListAdapter.VIDEO || ext in FileListAdapter.IMAGE) && fullVpath.isNotEmpty()) {
                     h.thumb.load(thumbUrlFor(fullVpath)) { crossfade(true) }
+                    h.thumb.contentDescription = "封面"
                 } else {
-                    val (icon, tint) = when {
-                        e.isDir -> R.drawable.ic_folder to R.attr.lPrimary
-                        ext in FileListAdapter.VIDEO -> R.drawable.ic_video to R.attr.lPrimary
-                        ext in FileListAdapter.IMAGE -> R.drawable.ic_image to R.attr.lPrimary
-                        ext in FileListAdapter.AUDIO -> R.drawable.ic_music to R.attr.lPrimary
-                        else -> R.drawable.ic_file to R.attr.lTextDim
+                    val (icon, tint, label) = when {
+                        e.isDir -> Triple(R.drawable.ic_folder, R.attr.lPrimary, "文件夹")
+                        ext in FileListAdapter.VIDEO -> Triple(R.drawable.ic_video, R.attr.lPrimary, "视频")
+                        ext in FileListAdapter.IMAGE -> Triple(R.drawable.ic_image, R.attr.lPrimary, "图片")
+                        ext in FileListAdapter.AUDIO -> Triple(R.drawable.ic_music, R.attr.lPrimary, "音乐")
+                        else -> Triple(R.drawable.ic_file, R.attr.lTextDim, "文件")
                     }
                     h.thumb.scaleType = ImageView.ScaleType.CENTER
                     h.thumb.setBackgroundColor(ThemeColors.color(ctx, R.attr.lSurfaceHigh))
                     h.thumb.setImageResource(icon)
                     h.thumb.imageTintList = ThemeColors.csl(ctx, tint)
+                    h.thumb.contentDescription = label
                 }
             }
         }

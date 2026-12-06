@@ -709,6 +709,8 @@ function renderUploads() {
     }
     list.appendChild(div);
   }
+  // 总览页「传输中」卡跟随上传进度实时刷新(spec §7.17)
+  if (state.view === "overview") renderOverviewTransfers();
 }
 $("#up-clear").onclick = () => {
   state.uploading = state.uploading.filter((t) => t.state !== "完成" && !t.state.startsWith("失败") && t.state !== "已取消");

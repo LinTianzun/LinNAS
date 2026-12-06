@@ -492,6 +492,7 @@ function setMusicPlaying(playing) {
   if (btn) btn.innerHTML = svgIcon(playing ? "pause" : "play");
   if (playing) startRotation(); else stopRotation();
   const eq = $("#music-eq"); if (eq) eq.classList.toggle("on", playing);
+  const mini = $("#mini-player"); if (mini) mini.classList.toggle("playing", playing); // 呼吸灯签名(spec §8)
   const cur = $("#music-list li.playing .ml-idx");
   if (cur) cur.textContent = (playing && musicState.index >= 0) ? "♪" : String(musicState.index + 1);
   updateMiniPlayer();

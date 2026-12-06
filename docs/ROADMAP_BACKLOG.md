@@ -28,15 +28,15 @@
 | BL-001 | P0 | Android 真机端到端验收（M10） | M | 已完成（单机基本回归） |
 | BL-002 | P0 | release 签名与构建加固 | M | 已完成 |
 | BL-003 | P0 | CI 发布自动化（tag → Release） | S–M | 已完成 |
-| BL-010 | P1 | 对话空间 MVP（个人设备收件箱） | L–XL | 待办 |
-| BL-011 | P1 | ZIP 预览与安全解压 | M–L | 待办 |
-| BL-012 | P1 | 上传收集箱 | M | 待办 |
+| BL-010 | P1 | 对话空间 MVP（个人设备收件箱） | L–XL | 已完成（`server/space.go`） |
+| BL-011 | P1 | ZIP 预览与安全解压 | M–L | 已完成（`server/zip_extract.go`） |
+| BL-012 | P1 | 上传收集箱 | M | 已完成（`server/inbox.go`） |
 | BL-013 | P1 | 跨设备播放进度 | S | 已完成 |
 | BL-014 | P1 | 内容搜索与自动整理 | L | 已完成（批次 3、批次 4 均交付） |
 | BL-015 | P1 | 存储空间分析增强 | M | 已完成（M15 批次 1/2） |
-| BL-016 | P1 | 自动化异地备份 | M–L | 待办 |
+| BL-016 | P1 | 自动化异地备份 | M–L | 已完成（`server/backup.go` + `backup_restore.go`） |
 | BL-017 | P1 | 分享能力增强 | S–M | 已完成 |
-| BL-018 | P2 | 通知与首次启动向导 | M | 待办 |
+| BL-018 | P2 | 通知与首次启动向导 | M | 已完成（`server/alerts.go` + `notifications.go` 通知；`OnboardingActivity.kt` 双端首启向导） |
 | BL-020 | P2 | 测试补齐 | M | 待办（部分完成） |
 | BL-021 | P2 | 可观测性与日志 | M | 待办 |
 | BL-022 | P2 | 性能与容量 | M | 待办（部分） |
@@ -80,6 +80,7 @@
 
 ### BL-010 对话空间 MVP（个人设备收件箱）
 
+- **现状**：✅ 已完成。`server/space.go`：消息/附件元数据存 `DataDir/space.db`、附件文件存 `DataDir/space/files/`（与可重建的 index.db 分离）；`/api/space/messages`（游标分页 + after/before 翻历史）、`/api/space/send`、`/api/space/share`、`/api/space/status`、`/api/space/read`、`/api/space/cleanup`、`/api/space/attachment(s)`、`/api/space/upload/init`。文字+附件、引用回复快照、离线 `client_id` 幂等补齐、账号隔离（复用 playbackUserKey）、附件配额/单文件上限/保留清理（cleanupOrphans）。单测见 `server/space_test.go`。
 - **目标**：同一账号的 Web 与 Android 互发文字 / 文件，离线不丢。
 - **最小可交付**：
   - 服务端：会话空间表（`spaces` / `messages` / `attachments` 或等价）、`GET/POST /api/chat/messages`（游标分页）、附件上传复用分块上传、附件与消息关联、权限校验在服务端。
@@ -94,6 +95,7 @@
 
 ### BL-011 ZIP 预览与安全解压
 
+- **现状**：✅ 已完成。`server/zip_extract.go`（ZIP/TAR/TAR.GZ/TGZ/GZ，统一遍历见 `archive.go`）：`GET /api/zip/list`（只读逐级列目录，带 unsafe/symlink/encrypted/unsupported 标记）、`POST /api/zip/extract`（选择性解压到库内目录，后台任务）、`GET /api/zip/extract/status`、`POST /api/zip/extract/cancel`。安全边界：拒绝绝对路径/盘符/`..`/Windows 非法字符/设备名（CON/NUL/COM1…）、拒绝符号链接与设备文件、限制条目数/总大小(20GiB)/单条目压缩比(炸弹)、每文件先写 `.part` 成功才改名、失败/取消清理 `.part`。单测见 `server/zip_extract_test.go`。
 - **最小可交付**：`GET /api/archive/list?vpath=` 只读列目录；`POST /api/archive/extract` 选择性解压到指定目录；拒绝 `../`、绝对路径、越界符号链接；限制条目数 / 解压总大小 / 压缩比；同名策略；大任务后台 + 进度 / 取消。
 - **验收标准**：恶意 zip（穿越 / 炸弹 / 符号链接）被拒；正常 zip 可选文件解压正确；超大任务不阻塞服务。
 - **涉及**：`server/zip.go` 或新 `archive.go`、Web UI、Android 文件菜单。
@@ -102,6 +104,7 @@
 
 ### BL-012 上传收集箱
 
+- **现状**：✅ 已完成。`server/inbox.go`：管理员创建收集箱（`POST /api/inbox`）生成令牌与公开上传页（`handleInboxPublicInfo` / `handleInboxUpload` / `handleInboxPage`），访客仅能上传不可浏览下载；支持有效期 / 单文件大小 / 扩展名白名单（`TestInboxExtAllowedAndSafeName`）、写入隔离暂存目录、过期清理（`purgeExpired`）、管理员审核后归档到正式库（`handleInboxArchive`）或丢弃（`handleInboxDiscard`）。单测见 `server/inbox_test.go`。
 - **最小可交付**：独立上传页 / 令牌（仅上传、不可浏览下载）、有效期 / 单文件大小 / 类型限制、写入隔离目录、管理员审核后移动到正式库。
 - **验收标准**：匿名 / 授权访客只能上传；过期令牌失效；超限 / 超类型被拒；审核移动后进入正常库。
 - **涉及**：`server/` 新 handler + 页面、`docs/`。
@@ -134,6 +137,7 @@
 
 ### BL-016 自动化异地备份
 
+- **现状**：✅ 已完成。`server/backup.go` + `server/backup_restore.go`：应用内定时异地备份（`BackupEnabled` / `BackupIntervalHours` / `BackupTarget` / `BackupKeep` / `BackupPassword`），加密 `.lnbak` 归档格式（`LNBK` 头 + PBKDF2-SHA256 120k 迭代 + AES-GCM 1MiB 分块），后台调度（`startBackupScheduler` 每 5min 检查、失败 30min 退避、单飞状态），数据库一致快照（index.db / space.db WAL checkpoint），保留策略裁剪，失败告警接入 notifications，恢复演练（`-restore-backup <归档> [-restore-dest] [-restore-password]` 命令 + `/api/system/backup/verify` 在线校验 + `/api/system/backup/status|run`）。单测见 `server/backup_test.go`（加密往返 / 运行裁剪 / 恢复提取 / 目标拒绝 / 告警）。
 - **最小可交付**：在 `scripts/backup-data.ps1` 基础上做定时 / 增量 / 加密（如 age/gpg 或应用层 AES）、保留策略、失败告警、恢复演练脚本。
 - **验收标准**：定时任务成功 / 失败可观测；备份可校验并成功恢复；保留「成功 ≠ 可恢复」的演练记录。
 - **涉及**：`scripts/`、`server` 配置、`docs/DATA_BACKUP.md`。
@@ -199,9 +203,9 @@
 |---|---|---|
 | Sprint 1 | BL-001 真机验收（已完成）、BL-002 release 签名、BL-003 CI 发布 | 1 周 |
 | Sprint 2 | BL-013 跨设备进度、BL-017 分享增强、BL-020 部分测试 | 1 周 |
-| Sprint 3–4 | BL-010 对话空间 MVP | 2 周 |
-| Sprint 5 | BL-011 ZIP 预览 / 解压、BL-015 存储分析增强（已完成） | 1–2 周 |
-| Sprint 6 | BL-012 上传收集箱、BL-016 异地备份、BL-021 / BL-023 | 1–2 周 |
+| Sprint 3–4 | BL-010 对话空间 MVP（已完成） | 2 周 |
+| Sprint 5 | BL-011 ZIP 预览 / 解压（已完成）、BL-015 存储分析增强（已完成） | 1–2 周 |
+| Sprint 6 | BL-012 上传收集箱（已完成）、BL-016 异地备份（已完成）、BL-021 / BL-023 | 1–2 周 |
 | 持续 | BL-014 内容搜索（已完成）、BL-018 通知 / 向导、BL-022 / BL-024 / BL-025 | 按需 |
 
 ## 7. 暂不做 / 明确排除

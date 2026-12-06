@@ -6,8 +6,8 @@
 
 | 组件 | 当前版本 | 版本号维护位置 |
 |---|---:|---|
-| Windows 服务端 | 1.9.7 | `server/config.go`（`Version`） |
-| Android 客户端 | 1.8.18，`versionCode` 为 27 | `android/app/build.gradle.kts` |
+| Windows 服务端 | 1.9.8 | `server/config.go`（`Version`） |
+| Android 客户端 | 1.8.19，`versionCode` 为 28 | `android/app/build.gradle.kts` |
 
 发布前先更新对应组件的版本号。每次发布新的 Android APK 时，`versionCode` 必须递增。请同步更新对应组件的 README 和 `PLAN.md`；两个组件的版本号互不关联，不要根据其中一个推算另一个。
 

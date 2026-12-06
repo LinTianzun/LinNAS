@@ -1,11 +1,15 @@
 /* ============================================================ 主题（6 套 + 跟随系统） */
 const THEMES = [
-  { id: "dark",  name: "墨绿", swatch: "#06100C", dark: true,  meta: "#0b0d0c" },
-  { id: "blue",  name: "墨蓝", swatch: "#0B0D11", dark: true,  meta: "#0B0D11" },
-  { id: "amber", name: "琥珀", swatch: "#100D08", dark: true,  meta: "#100D08" },
-  { id: "light", name: "云白", swatch: "#F4F6FA", dark: false, meta: "#f5f3ee" },
-  { id: "mono",  name: "青瓷", swatch: "#E8F1ED", dark: false, meta: "#E8F1ED" },
-  { id: "warm",  name: "暖沙", swatch: "#FAF6F1", dark: false, meta: "#FAF6F1" },
+  { id: "dark",     name: "墨绿",   swatch: "#06100C", dark: true,  meta: "#0b0d0c" },
+  { id: "blue",     name: "墨蓝",   swatch: "#0B0D11", dark: true,  meta: "#0B0D11" },
+  { id: "amber",    name: "琥珀",   swatch: "#100D08", dark: true,  meta: "#100D08" },
+  { id: "graphite", name: "石墨紫", swatch: "#0F0D14", dark: true,  meta: "#0F0D14" },
+  { id: "forest",   name: "森林绿", swatch: "#0A120E", dark: true,  meta: "#0A120E" },
+  { id: "light",    name: "云白",   swatch: "#F4F6FA", dark: false, meta: "#f5f3ee" },
+  { id: "mono",     name: "青瓷",   swatch: "#E8F1ED", dark: false, meta: "#E8F1ED" },
+  { id: "warm",     name: "暖沙",   swatch: "#FAF6F1", dark: false, meta: "#FAF6F1" },
+  { id: "papyrus",  name: "纸莎草", swatch: "#F6F0E4", dark: false, meta: "#F6F0E4" },
+  { id: "minimal",  name: "极简灰", swatch: "#F4F4F5", dark: false, meta: "#F4F4F5" },
 ];
 function resolvedTheme() {
   if (state.theme === "system") return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
