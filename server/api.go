@@ -30,8 +30,8 @@ type Server struct {
 	inbox    *inboxStore
 	// backup 保存异地备份历史与单飞状态(DataDir/backup_history.json)。
 	backup *backupManager
-	shares   *shareStore
-	dup      *dupScanState
+	shares *shareStore
+	dup    *dupScanState
 	// alerts 保存空间/健康告警的首次出现时间与已读状态(DataDir/alerts.json)。
 	alerts *alertStore
 	// diskHealth 缓存物理磁盘健康采集结果(5 分钟)。
@@ -137,6 +137,10 @@ func NewServer(cfg *Config) *Server {
 	s.mux.HandleFunc("GET /api/pair/qr", s.handlePairQR)
 	s.mux.HandleFunc("GET /pair", s.handlePairPage)
 	s.mux.Handle("/ui/", uiHandler(uiFS))
+	// 浏览器在站点根路径请求 /favicon.ico(不带 /ui/ 前缀),直接从 UI 目录供给
+	s.mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, uiFS, "favicon.ico")
+	})
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)

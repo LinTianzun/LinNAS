@@ -26,7 +26,7 @@
     <application
         android:name=".LinNasApp"
         android:label="linNas"
-        android:icon="@drawable/ic_launcher_vec"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.LinNas"
         android:usesCleartextTraffic="true">
         <activity

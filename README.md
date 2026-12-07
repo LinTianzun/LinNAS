@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/brand/logo.jpg" alt="LinNAS" width="160">
+
 # LinNAS
 
 **局域网里的私人云盘 —— 文件存在自己的硬盘上，不租任何人的云**
