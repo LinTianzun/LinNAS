@@ -42,7 +42,7 @@
 | BL-022 | P2 | 性能与容量 | M | 待办（部分） |
 | BL-023 | P2 | 安全加固 | M | 待办（部分） |
 | BL-024 | P2 | 国际化与无障碍 | M | 待办 |
-| BL-025 | P2 | 发布工程（版本 / CHANGELOG 自动化） | S | 部分完成（`scripts/bump-version.ps1` 已交付；CHANGELOG 草稿仍待办） |
+| BL-025 | P2 | 发布工程（版本 / CHANGELOG 自动化） | S | 已完成 |
 
 ## 3. P0 — 发布门槛
 
@@ -194,7 +194,7 @@
 
 ### BL-025 发布工程
 
-- **最小可交付**：✅ 版本同步脚本已交付（2026-12-09）。`scripts/bump-version.ps1` 默认 dry-run，校验版本号 / `versionCode` 单调性与工作区干净，整批命中校验后同步 `server/config.go`、`android/app/build.gradle.kts`、`README.md`、`PLAN.md`、`RELEASING.md`、`AGENTS.md`、`docs/DEVELOPMENT_STATUS.md` 的当前版本声明；`scripts/test-bump-version.ps1` 覆盖拒绝非法输入、dry-run 不写入、正式写入后同步。配套用法写入 `RELEASING.md`。剩余：由 git log 生成 CHANGELOG 草稿。
+- **最小可交付**：✅ 已交付（2026-12-09）。① `scripts/bump-version.ps1` 默认 dry-run，校验版本号 / `versionCode` 单调性与工作区干净，整批命中校验后同步 `server/config.go`、`android/app/build.gradle.kts`、`README.md`、`PLAN.md`、`RELEASING.md`、`AGENTS.md`、`docs/DEVELOPMENT_STATUS.md` 的当前版本声明；② `scripts/changelog-draft.ps1` 默认从最近 tag 到 HEAD 读取 `git log`，按改动路径推断服务端 / 客户端 / 双端 / 工具文档，输出 Markdown 草稿（终端或 `-OutFile`），不自动改 `CHANGELOG.md`；两份脚本各有自测覆盖。配套用法写入 `RELEASING.md`。
 - **验收标准**：一条命令产出待发布版本与变更草稿；不误改版本。
 - **涉及**：`scripts/`、`CHANGELOG.md`。
 

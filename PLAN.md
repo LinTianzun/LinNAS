@@ -650,7 +650,7 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
 ### 后续（进行中）
 
 - BL-021 审计日志按 20 MiB 轮转（保留 3 份），备份清单升级到 v3（2026-12-09 已交付）。
-- BL-025 发布工程：新增 `scripts/bump-version.ps1` 版本同步脚本（dry-run 默认、单调性校验、工作区脏检查），配套 `scripts/test-bump-version.ps1` 自测；`RELEASING.md` 增加用法。脚本不动 CHANGELOG/PLAN 历史，版本资源 syso 仍需升服务端版本后重新生成。
+- BL-025 发布工程：`scripts/bump-version.ps1` 版本同步脚本（dry-run 默认、单调性校验、工作区脏检查）与 `scripts/changelog-draft.ps1` CHANGELOG 草稿生成器（默认从最近 tag 到 HEAD，按改动路径推断组件、不自动改原文）均已交付，配套自测脚本；`RELEASING.md` 增加用法。脚本不动 CHANGELOG/PLAN 历史，版本资源 syso 仍需升服务端版本后重新生成。
 
 ### M28 BL-021 审计日志轮转（进行中，未发布，2026-12-09）
 > 状态：已实现并通过测试，尚未升版本号 / 发布；属 BL-021 可观测性收尾的一部分。

@@ -23,6 +23,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\bump-version.p
 
 脚本会同步 `server/config.go`、`android/app/build.gradle.kts`、`README.md`、`PLAN.md`、`RELEASING.md`、`AGENTS.md` 与 `docs/DEVELOPMENT_STATUS.md` 的**当前版本**声明，并校验版本号必须大于现值、`versionCode` 必须递增；不会改动 CHANGELOG/PLAN 历史记录，版本资源 `rsrc_windows_*.syso` 仍需在升服务端版本后重新生成。自测：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-bump-version.ps1`。
 
+发布说明草稿可从 git log 生成（默认从最近的 tag 到 HEAD，只输出草稿、不自动修改 `CHANGELOG.md`）：
+
+```powershell
+# 输出到终端预览
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\changelog-draft.ps1
+
+# 写入草稿文件，人工确认组件/版本后再归入 CHANGELOG.md
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\changelog-draft.ps1 -OutFile .\release\CHANGELOG-draft.md
+
+# 指定起点 tag
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\changelog-draft.ps1 -SinceTag v1.9.10
+```
+
+脚本按提交改动路径推断「服务端 / 客户端 / 双端 / 工具文档」，附短提交号；组件与版本仍需人工归类。自测：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-changelog-draft.ps1`。
+
 ## Windows 构建与打包
 
 请先安装与 `server/go.mod` 兼容的 Go、JDK 17 或更高版本，以及 Android SDK 34。默认使用 Gradle Wrapper 构建 Android 客户端。
