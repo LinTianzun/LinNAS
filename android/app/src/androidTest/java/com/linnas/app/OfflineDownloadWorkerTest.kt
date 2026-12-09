@@ -95,7 +95,7 @@ class OfflineDownloadWorkerTest {
             ServerConfig.sessionToken = ""
             OfflineStore.put(
                 context,
-                OfflineStore.Item(vpath, "payload.bin", payload.size.toLong(), offset, OfflineStore.ST_PAUSED),
+                OfflineStore.Item(vpath, "payload.bin", payload.size.toLong(), offset.toLong(), OfflineStore.ST_PAUSED),
             )
             OfflineStore.partFor(context, vpath).writeBytes(payload.copyOfRange(0, offset))
             server.enqueue(
@@ -140,7 +140,7 @@ class OfflineDownloadWorkerTest {
             ServerConfig.sessionToken = ""
             OfflineStore.put(
                 context,
-                OfflineStore.Item(vpath, "payload.bin", payload.size.toLong(), offset, OfflineStore.ST_PAUSED),
+                OfflineStore.Item(vpath, "payload.bin", payload.size.toLong(), offset.toLong(), OfflineStore.ST_PAUSED),
             )
             OfflineStore.partFor(context, vpath).writeBytes(payload.copyOfRange(0, offset))
             server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
