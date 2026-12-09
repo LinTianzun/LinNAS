@@ -7,9 +7,11 @@
 # 说明:
 #   - 这里只列「重启后仍需保留」的状态:账号/会话/配置/审计/保险箱/索引库/告警/巡检/播放进度/整理规则与作业历史。
 #   - 旋转日志(linnas.log / err.log / out.log 等)与缓存目录(thumbs/ transcode/)是可再生的诊断/缓存数据,不在此列。
+#   - audit.log.1/.2/.3 是操作审计的历史分段(服务端按大小轮转),与 audit.log 一样属于需保留的审计记录。
 
 # 当前备份清单格式版本。
-$script:StateManifestVersion = 2
+# v3: 新增审计日志轮转分段 audit.log.1/.2/.3(restore-data.ps1 需同步支持 v3)。
+$script:StateManifestVersion = 3
 
 # 位于数据目录根层的持久化文件(文件名,不含子目录)。
 $script:PersistentFiles = @(
@@ -19,6 +21,9 @@ $script:PersistentFiles = @(
     "sessions.json",
     "lockouts.json",
     "audit.log",
+    "audit.log.1",
+    "audit.log.2",
+    "audit.log.3",
     "vault.json",
     "alerts.json",
     "patrol.json",

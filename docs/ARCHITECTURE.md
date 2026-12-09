@@ -122,7 +122,7 @@
 
 - **数据目录** `server/linnas-data/`（`LINNAS_DATA` 可覆盖）：
   - `config.json`：端口、库列表、口令、`idleLockMinutes`、`trashRetentionDays`、`transcodeCacheMB`、`indexRefreshSeconds`、`wolHosts`。
-  - `users.json`、`shares.json`、`audit.log`（≤5000 条，启动读入）。
+  - `users.json`、`shares.json`、`audit.log`（≤5000 条，启动读入；磁盘按 20MiB 轮转为 audit.log.1/.2/.3，随状态备份）。
   - `index.db`（SQLite，WAL；伴随 `-wal/-shm`）；`thumbs/`、`transcode/`。
   - 备份仅覆盖以上应用数据；媒体文件、保险箱文件（存储库内 `.linNasVault`）需另行备份，见 [DATA_BACKUP.md](../DATA_BACKUP.md)。
 - **存储库 `Library`**：`ID`（`lib1`…）、`Name`、`Path`（绝对路径）、`ReadOnly`、`Enabled`、`Exclude`（完全隐藏且不索引）、`MediaHide`（仍索引 / 可访问，仅不在媒体库展示）。

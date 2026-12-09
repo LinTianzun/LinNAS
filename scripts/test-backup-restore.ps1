@@ -11,6 +11,9 @@ try {
     New-Item -ItemType Directory -Force -Path $backupRoot | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $dataDir "config.json"), '{"port":52700}')
     [System.IO.File]::WriteAllText((Join-Path $dataDir "users.json"), '{"users":[]}')
+    [System.IO.File]::WriteAllText((Join-Path $dataDir "audit.log"), '{"action":"current"}')
+    [System.IO.File]::WriteAllText((Join-Path $dataDir "audit.log.1"), '{"action":"previous"}')
+    [System.IO.File]::WriteAllText((Join-Path $dataDir "audit.log.2"), '{"action":"older"}')
 
     & $backupScript -DataDir $dataDir -Destination $backupRoot | Out-Null
     $backupPath = Get-ChildItem -LiteralPath $backupRoot -Directory |
@@ -20,6 +23,17 @@ try {
     }
     if (-not (Test-Path -LiteralPath (Join-Path $backupPath "manifest.json"))) {
         throw "Backup manifest was not created."
+    }
+
+    $manifest = Get-Content -LiteralPath (Join-Path $backupPath "manifest.json") -Raw | ConvertFrom-Json
+    if ([int]$manifest.formatVersion -ne 3) {
+        throw "Backup manifest format version should be 3, got $($manifest.formatVersion)."
+    }
+    $manifestPaths = @($manifest.files | Select-Object -ExpandProperty path)
+    foreach ($auditName in @("audit.log", "audit.log.1", "audit.log.2")) {
+        if ($auditName -notin $manifestPaths) {
+            throw "Backup manifest is missing rotated audit file: $auditName"
+        }
     }
 
     New-Item -ItemType Directory -Force -Path $restoreDir | Out-Null
@@ -39,6 +53,10 @@ try {
     $restoredConfig = Get-Content -LiteralPath (Join-Path $restoreDir "config.json") -Raw
     if ($restoredConfig -ne '{"port":52700}') {
         throw "Restored configuration does not match the backup."
+    }
+    $restoredAudit1 = Get-Content -LiteralPath (Join-Path $restoreDir "audit.log.1") -Raw
+    if ($restoredAudit1 -notlike '*previous*') {
+        throw "Rotated audit log was not restored."
     }
     if (@(Get-ChildItem -LiteralPath $testRoot -Directory -Filter "restore.pre-restore-*").Count -ne 1) {
         throw "Previous data directory was not preserved."

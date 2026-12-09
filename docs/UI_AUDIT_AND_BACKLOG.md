@@ -125,7 +125,7 @@
 | BL-003 | CI 发布自动化实测 | S | `release.yml` 已就位，**待首次打 tag 实跑通** |
 | — | 发布 1.9.4+ 产物 | S | 按 [RELEASING.md](../RELEASING.md) 跑 `release.ps1` 出包 |
 | — | Android 多机型补测 | M | Android 7 / 14 双版本 + 只读账号场景（M10 单机已过） |
-| BL-021 | 可观测性 | M | 审计日志轮转（现上限 5000）、健康检查细分 |
+| BL-021 | 可观测性 | M | ✅ 请求 ID/结构化日志/健康检查细分 + 审计日志轮转（2026-12-09）；剩余日志告警接入 |
 | BL-023 | 安全加固收尾 | M | 依赖升级（govulncheck 已入 CI）、Web UI CSP、上传限速/防滥用 |
 | BL-020 | 测试补齐 | M | Go：上传异常/回滚、WebDAV 边界、Zip 穿越、索引并发；Android：传输暂停/续传、生物识别降级、OPT-22 传输单测 |
 | BL-025 | 发布工程 | S | 版本号自动递增 + git log 生成 CHANGELOG 草稿 |

@@ -646,3 +646,10 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
 **验证**：`gofmt`（改动文件为空）、`go vet`、`go test -count=1 ./...`、`go build` 全绿；`build-ui.ps1` 拼接字节一致（17 模块，383267 字节）；Android `processDebugResources` + `testDebugUnitTest` + `assembleDebug` 全绿。
 
 **发布**：服务端 1.9.10→**1.9.11**（exe 版本资源 syso 1.9.11.0），Android 1.8.21→**1.8.22**（versionCode 31），README/RELEASING/AGENTS/CHANGELOG/DEVELOPMENT_STATUS 同步；tag `v1.9.11` 走 `.github/workflows/release.yml` 出 exe + APK + SHA256。
+
+### M28 BL-021 审计日志轮转（进行中，未发布，2026-12-09）
+> 状态：已实现并通过测试，尚未升版本号 / 发布；属 BL-021 可观测性收尾的一部分。
+
+- `server/security_audit.go`：`audit.log` 从「内存保 5000 条、文件无限追加」改为按 **20 MiB** 轮转保留 3 份（`audit.log.1/.2/.3`）；`rotateLocked()` 在锁内挪文件，单条写入前判超限；`newAuditLog()` 按 `.3→.2→.1→当前` 读入，保证重启后 Recent/Page 仍是旧→新，坏行跳过不变。
+- 备份：`scripts/linnas-state.psm1` 清单升 **v3** 纳入 `audit.log.1/.2/.3`，`restore-data.ps1` 接受 `@(1,2,3)`（旧 v1/v2 备份继续可恢复），`test-backup-restore.ps1` 覆盖轮转分段备份/恢复与清单版本断言。
+- 回归：`server/audit_rotation_test.go`（写 12 条验证轮转文件存在且 ≤ 阈值、`.3` 不越界、重载顺序严格递减）；`gofmt`（空）、`go vet`、`go test`、备份恢复自测全绿。

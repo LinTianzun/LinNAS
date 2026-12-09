@@ -38,7 +38,7 @@
 | BL-017 | P1 | 分享能力增强 | S–M | 已完成 |
 | BL-018 | P2 | 通知与首次启动向导 | M | 已完成（`server/alerts.go` + `notifications.go` 通知；`OnboardingActivity.kt` 双端首启向导） |
 | BL-020 | P2 | 测试补齐 | M | 待办（部分完成） |
-| BL-021 | P2 | 可观测性与日志 | M | 待办 |
+| BL-021 | P2 | 可观测性与日志 | M | 部分完成（请求 ID / 结构化日志 / 健康检查细分已有；审计日志轮转 2026-12-09 完成） |
 | BL-022 | P2 | 性能与容量 | M | 待办（部分） |
 | BL-023 | P2 | 安全加固 | M | 待办（部分） |
 | BL-024 | P2 | 国际化与无障碍 | M | 待办 |
@@ -171,7 +171,8 @@
 
 - **最小可交付**：请求 ID、结构化日志（级别 / 耗时 / 状态）、健康检查细分（磁盘 / ffmpeg / 索引 / 队列）、审计日志轮转（现上限 5000）。
 - **验收标准**：一次请求可串起来；异常可定位；日志不泄敏。
-- **涉及**：`server/api.go`、`main.go`、`security.go`。
+- **涉及**：`server/api.go`、`main.go`、`security.go`、`scripts/linnas-state.psm1`。
+- **进度**：请求 ID + 结构化访问日志（api.go）、`/api/health` 细分（磁盘/ffmpeg/索引/队列）已交付；**审计日志轮转已交付**（2026-12-09：`security_audit.go` 按 20MiB 轮转保留 3 份，重启按旧→新读回，`audit_rotation_test.go`；备份清单 v3 纳入 audit.log.1/.2/.3）。剩余：日志告警接入。
 
 ### BL-022 性能与容量
 

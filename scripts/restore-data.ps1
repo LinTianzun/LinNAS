@@ -11,7 +11,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 
 # 持久化状态清单单一来源(见 linnas-state.psm1 头部注释)。恢复用它校验 manifest 路径白名单。
 Import-Module (Join-Path $PSScriptRoot "linnas-state.psm1") -Force
-$supportedVersions = @(1, 2)
+$supportedVersions = @(1, 2, 3)
 
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
     if (-not [string]::IsNullOrWhiteSpace($env:LINNAS_DATA)) {

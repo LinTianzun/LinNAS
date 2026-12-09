@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,23 +36,60 @@ type auditLog struct {
 
 const auditMax = 5000
 
+// 审计日志落盘上限与保留份数。内存里始终只留最新 auditMax 条供分页/概览使用,
+// 磁盘上再把旧段落轮转为 audit.log.1/.2/...,避免长期运行把数据盘写满。
+// 变量而非 const 是为了让单测用小阈值快速覆盖轮转路径。
+var (
+	auditFileMaxBytes int64 = 20 << 20 // 20 MiB
+	auditFileBackups        = 3
+)
+
 func newAuditLog(dataDir string) *auditLog {
 	l := &auditLog{path: filepath.Join(dataDir, "audit.log")}
-	if f, err := os.Open(l.path); err == nil {
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
-		for sc.Scan() {
-			var e AuditEntry
-			if json.Unmarshal(sc.Bytes(), &e) == nil {
-				l.entries = append(l.entries, e)
-			}
-		}
-		_ = f.Close()
-		if len(l.entries) > auditMax {
-			l.entries = l.entries[len(l.entries)-auditMax:]
-		}
+	// 轮转文件按 .N(越老编号越大) → .1 → 当前文件的顺序读入,
+	// 保证重启后 Recent/Page 仍能看到最近 auditMax 条,不因轮转丢历史。
+	for i := auditFileBackups; i >= 1; i-- {
+		l.load(l.path + "." + strconv.Itoa(i))
+	}
+	l.load(l.path)
+	if len(l.entries) > auditMax {
+		l.entries = l.entries[len(l.entries)-auditMax:]
 	}
 	return l
+}
+
+func (l *auditLog) load(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for sc.Scan() {
+		var e AuditEntry
+		if json.Unmarshal(sc.Bytes(), &e) == nil {
+			l.entries = append(l.entries, e)
+		}
+	}
+}
+
+// rotateLocked 把当前 audit.log 向后挪一份,最旧的一份被覆盖。
+// 调用方必须持有 l.mu;写入失败时保持原文件不动,下一条日志会再试。
+func (l *auditLog) rotateLocked() {
+	// 若保留份数曾经更大,先清掉更旧的残留。
+	_ = os.Remove(l.path + "." + strconv.Itoa(auditFileBackups+1))
+	for i := auditFileBackups - 1; i >= 1; i-- {
+		src := l.path + "." + strconv.Itoa(i)
+		dst := l.path + "." + strconv.Itoa(i+1)
+		if _, err := os.Stat(src); err != nil {
+			continue
+		}
+		_ = os.Remove(dst) // Windows 上目标存在时显式删掉,避免 Rename 失败
+		_ = os.Rename(src, dst)
+	}
+	_ = os.Remove(l.path + ".1")
+	_ = os.Rename(l.path, l.path+".1")
 }
 
 func (l *auditLog) Add(e AuditEntry) {
@@ -62,9 +100,12 @@ func (l *auditLog) Add(e AuditEntry) {
 		l.entries = l.entries[len(l.entries)-auditMax:]
 	}
 	if raw, err := json.Marshal(e); err == nil {
+		line := append(raw, '\n')
+		if st, err := os.Stat(l.path); err == nil && st.Size()+int64(len(line)) > auditFileMaxBytes {
+			l.rotateLocked()
+		}
 		if f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-			_, _ = f.Write(raw)
-			_, _ = f.Write([]byte("\n"))
+			_, _ = f.Write(line)
 			_ = f.Close()
 		}
 	}
