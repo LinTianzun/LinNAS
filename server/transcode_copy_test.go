@@ -15,12 +15,21 @@ func TestTranscodeCopyBufPoolSize(t *testing.T) {
 	}
 	transcodeCopyBuf.Put(buf)
 
-	// 归还后再取,应拿到同一底层数组(Pool 复用)。
-	buf2 := transcodeCopyBuf.Get().(*[]byte)
-	if &(*buf)[0] != &(*buf2)[0] {
-		t.Fatalf("缓冲池未复用同一底层数组")
+	// 归还后再取,通常拿到同一底层数组(Pool 复用)。但 sync.Pool 是
+	// 「尽力而为」:GC 会清空池、goroutine 迁移会落到别的 P,单次
+	// Put/Get 不保证拿回同一块(-race 下 GC 更频繁,单次断言会偶发
+	// 假失败)。重试若干次,只要池曾复用即通过。
+	reused := false
+	for i := 0; i < 20 && !reused; i++ {
+		b := transcodeCopyBuf.Get().(*[]byte)
+		transcodeCopyBuf.Put(b)
+		b2 := transcodeCopyBuf.Get().(*[]byte)
+		transcodeCopyBuf.Put(b2)
+		reused = &(*b)[0] == &(*b2)[0]
 	}
-	transcodeCopyBuf.Put(buf2)
+	if !reused {
+		t.Fatalf("缓冲池连续 Put/Get 20 次未能复用同一底层数组")
+	}
 }
 
 // TestFlushWriterBufferedCopy 验证用大缓冲经 flushWriter 拷贝时,
