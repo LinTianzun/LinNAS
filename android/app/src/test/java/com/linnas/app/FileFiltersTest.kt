@@ -61,4 +61,27 @@ class FileFiltersTest {
             FileFilters.matches(entry("x", false, 0, now - 40L * 24 * 3600 * 1000), "all", "all", "30d", now)
         )
     }
+
+    @Test
+    fun combinedFilters() {
+        val now = 2_000_000_000_000L
+        val recentSmallVideo = entry("recent.mp4", false, 5 * FileFilters.MB, now - 3600_000L)
+        val oldSmallVideo = entry("old.mp4", false, 5 * FileFilters.MB, now - 10L * 24 * 3600 * 1000)
+        val recentLargeVideo = entry("large.mkv", false, 2 * FileFilters.GB, now - 3600_000L)
+        val recentImage = entry("recent.JPG", false, 5 * FileFilters.MB, now - 3600_000L)
+
+        assertTrue(FileFilters.matches(recentSmallVideo, "video", "lt10m", "7d", now))
+        assertFalse(FileFilters.matches(oldSmallVideo, "video", "lt10m", "7d", now))
+        assertFalse(FileFilters.matches(recentLargeVideo, "video", "lt10m", "7d", now))
+        assertFalse(FileFilters.matches(recentImage, "video", "lt10m", "7d", now))
+        // 文件夹跳过大小筛选,但仍受类型/时间约束。
+        val recentDir = entry("folder", true, 0, now - 3600_000L)
+        val oldDir = entry("old-folder", true, 0, now - 40L * 24 * 3600 * 1000)
+        assertTrue(FileFilters.matches(recentDir, "dir", "gt1g", "30d", now))
+        assertFalse(FileFilters.matches(oldDir, "dir", "all", "30d", now))
+        // 扩展名按最后一段读取且忽略大小写。
+        assertTrue(FileFilters.matches(entry("a.tar.GZ"), "archive", "all", "all", 0))
+        assertTrue(FileFilters.isExtractableArchive("a.tar.GZ"))
+        assertFalse(FileFilters.isExtractableArchive("a.rar"))
+    }
 }
