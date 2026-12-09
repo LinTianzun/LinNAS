@@ -11,6 +11,18 @@
 
 发布前先更新对应组件的版本号。每次发布新的 Android APK 时，`versionCode` 必须递增。请同步更新对应组件的 README 和 `PLAN.md`；两个组件的版本号互不关联，不要根据其中一个推算另一个。
 
+为避免漏改版本声明，可用 `scripts/bump-version.ps1` 同步配置与文档：
+
+```powershell
+# 预演（默认不写文件）：服务端升到 1.9.12、Android 升到 1.8.23/versionCode 32
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\bump-version.ps1 -ServerVersion 1.9.12 -AndroidVersion 1.8.23 -AndroidCode 32
+
+# 确认无误后写入（要求工作区干净；否则需显式 -AllowDirty）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\bump-version.ps1 -ServerVersion 1.9.12 -AndroidVersion 1.8.23 -AndroidCode 32 -Apply
+```
+
+脚本会同步 `server/config.go`、`android/app/build.gradle.kts`、`README.md`、`PLAN.md`、`RELEASING.md`、`AGENTS.md` 与 `docs/DEVELOPMENT_STATUS.md` 的**当前版本**声明，并校验版本号必须大于现值、`versionCode` 必须递增；不会改动 CHANGELOG/PLAN 历史记录，版本资源 `rsrc_windows_*.syso` 仍需在升服务端版本后重新生成。自测：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-bump-version.ps1`。
+
 ## Windows 构建与打包
 
 请先安装与 `server/go.mod` 兼容的 Go、JDK 17 或更高版本，以及 Android SDK 34。默认使用 Gradle Wrapper 构建 Android 客户端。
