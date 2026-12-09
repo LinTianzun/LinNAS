@@ -121,8 +121,10 @@ func TestFaviconRoutes(t *testing.T) {
 			t.Errorf("%s: code = %d", p, rec.Code)
 			continue
 		}
-		if ct := rec.Header().Get("Content-Type"); ct != "image/x-icon" {
-			t.Errorf("%s: Content-Type = %q, want image/x-icon", p, ct)
+		// .ico 的合法 MIME 随平台注册表不同(Windows=image/x-icon,
+		// Linux mime DB=image/vnd.microsoft.icon),两者都是 IANA 登记值。
+		if ct := rec.Header().Get("Content-Type"); ct != "image/x-icon" && ct != "image/vnd.microsoft.icon" {
+			t.Errorf("%s: Content-Type = %q, want image/x-icon 或 image/vnd.microsoft.icon", p, ct)
 		}
 		if rec.Body.Len() < 6 || rec.Body.Bytes()[0] != 0 || rec.Body.Bytes()[2] != 1 {
 			t.Errorf("%s: 响应不是 ICO 字节", p)

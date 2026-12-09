@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,9 @@ func TestAutostartExeFromScriptInvalid(t *testing.T) {
 }
 
 func TestSamePath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("samePath 面向 Windows 盘符/反斜杠路径,非 Windows 无法表达该语义")
+	}
 	cases := []struct {
 		a, b string
 		want bool

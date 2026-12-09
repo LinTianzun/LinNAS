@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -141,22 +142,28 @@ func TestOverviewResponseFields(t *testing.T) {
 	if idx["refreshSeconds"] != float64(120) {
 		t.Errorf("index.refreshSeconds = %v, 应为 120", idx["refreshSeconds"])
 	}
-	// 存储库与合计。
+	// 存储库与合计。容量聚合依赖 diskUsage,而它只在 Windows 实现
+	// (disks_other.go 在非 Windows 返回错误,总览按设计跳过无容量的库);
+	// 完整字段形状与聚合断言由 go-windows job 覆盖。
 	libs, _ := raw["libs"].([]any)
-	if len(libs) != 1 {
-		t.Fatalf("libs 应有 1 个库,得到 %d: %s", len(libs), rec.Body.String())
-	}
-	lib0, _ := libs[0].(map[string]any)
-	for _, k := range []string{"id", "name", "path", "freeMB", "totalMB", "files", "bytes"} {
-		if _, ok := lib0[k]; !ok {
-			t.Errorf("libs[0] 缺少字段 %q: %#v", k, lib0)
+	if runtime.GOOS == "windows" {
+		if len(libs) != 1 {
+			t.Fatalf("libs 应有 1 个库,得到 %d: %s", len(libs), rec.Body.String())
 		}
-	}
-	if lib0["files"] != float64(5) {
-		t.Errorf("libs[0].files = %v, 应为 5", lib0["files"])
-	}
-	if lib0["bytes"] != float64(1500) {
-		t.Errorf("libs[0].bytes = %v, 应为 1500", lib0["bytes"])
+		lib0, _ := libs[0].(map[string]any)
+		for _, k := range []string{"id", "name", "path", "freeMB", "totalMB", "files", "bytes"} {
+			if _, ok := lib0[k]; !ok {
+				t.Errorf("libs[0] 缺少字段 %q: %#v", k, lib0)
+			}
+		}
+		if lib0["files"] != float64(5) {
+			t.Errorf("libs[0].files = %v, 应为 5", lib0["files"])
+		}
+		if lib0["bytes"] != float64(1500) {
+			t.Errorf("libs[0].bytes = %v, 应为 1500", lib0["bytes"])
+		}
+	} else if len(libs) != 0 {
+		t.Fatalf("非 Windows 下容量不可得,libs 应为空,得到 %d: %s", len(libs), rec.Body.String())
 	}
 	totals, _ := raw["totals"].(map[string]any)
 	for _, k := range []string{"freeMB", "totalMB", "files", "bytes", "usedPct"} {
@@ -164,8 +171,10 @@ func TestOverviewResponseFields(t *testing.T) {
 			t.Errorf("totals 缺少字段 %q: %#v", k, totals)
 		}
 	}
-	if totals["files"] != float64(5) || totals["bytes"] != float64(1500) {
-		t.Errorf("totals 汇总不正确: %#v", totals)
+	if runtime.GOOS == "windows" {
+		if totals["files"] != float64(5) || totals["bytes"] != float64(1500) {
+			t.Errorf("totals 汇总不正确: %#v", totals)
+		}
 	}
 }
 
