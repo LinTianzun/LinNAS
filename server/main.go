@@ -217,11 +217,13 @@ func main() {
 		ix.io = srv.io
 		defer func() { _ = ix.Close() }()
 		// 老库回填全文索引(后台执行,不阻塞启动)。
-		go ix.ensureSearchIndexes()
+		ix.startBG(ix.ensureSearchIndexes)
 		// 扫描/对账完成后异步触发内容索引增量入队(不阻塞索引与 HTTP)。
 		ix.SetAfterIndex(func() { srv.enqueueContentIndex() })
-		go func() {
-			time.Sleep(1500 * time.Millisecond)
+		ix.startBG(func() {
+			if !ix.sleepOrStop(1500 * time.Millisecond) {
+				return
+			}
 			if ix.NeedsScan(6 * time.Hour) {
 				ix.ScanAll(cfg) // 后台建索引,不阻塞启动
 			} else {
@@ -229,24 +231,30 @@ func main() {
 				// 索引较新时也补一次内容索引(可能上次未完成)。
 				srv.enqueueContentIndex()
 			}
-		}()
+		})
 		// 周期性增量对账:发现资源管理器等外部改动(移动/删除/重命名)。
 		// 首次延迟,避免与启动全量扫描抢资源(扫描中 Reconcile 会自然跳过)。
-		go func() {
-			time.Sleep(30 * time.Second)
+		ix.startBG(func() {
+			if !ix.sleepOrStop(30 * time.Second) {
+				return
+			}
 			for {
 				secs := cfg.IndexRefreshSeconds // 运行期可变化,每次重新读取
 				if secs <= 0 {
-					time.Sleep(30 * time.Second)
+					if !ix.sleepOrStop(30 * time.Second) {
+						return
+					}
 					continue
 				}
-				time.Sleep(time.Duration(secs) * time.Second)
+				if !ix.sleepOrStop(time.Duration(secs) * time.Second) {
+					return
+				}
 				if cfg.IndexRefreshSeconds <= 0 {
 					continue
 				}
 				ix.ReconcileAll(cfg)
 			}
-		}()
+		})
 	}
 	// mDNS 广播:手机端可直接发现本机,无需手输 IP。
 	if adv := startMDNS(cfg.Port, cfg.DisplayName()); adv != nil {
@@ -341,6 +349,9 @@ func main() {
 	// 统一后台任务框架:取消所有运行中任务,避免 goroutine 泄漏。
 	if srv.jobs != nil {
 		srv.jobs.CancelAll()
+	}
+	if srv.index != nil {
+		_ = srv.index.Close() // 取消并等待索引后台协程,避免关库竞态
 	}
 	shutdownHTTP(httpSrv)
 }

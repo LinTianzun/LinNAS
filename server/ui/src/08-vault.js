@@ -252,7 +252,7 @@ function renderVault() {
     meta.querySelector(".vsub").textContent = (e.isDir ? "文件夹" : fmtSize(e.size)) + (!e.isDir && !e.encrypted ? "  ·  未加密" : "") + (e.modTime ? "  ·  " + fmtTime(e.modTime) : "");
     const acts2 = document.createElement("div");
     acts2.className = "facts";
-    const ab = (ic, title, fn, extra) => { const b = document.createElement("button"); b.className = "btn icon-btn " + (extra || ""); b.title = title; b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts2.appendChild(b); };
+    const ab = (ic, title, fn, extra) => { const b = document.createElement("button"); b.className = "btn icon-btn " + (extra || ""); b.title = title; b.setAttribute("aria-label", title); b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts2.appendChild(b); };
     const previewable = !e.isDir && (kind === "video" || kind === "audio" || kind === "image");
     // Ctrl/⌘+单击切换单项、Shift+单击范围选择;普通单击选中并打开/预览
     row.onclick = (ev) => {

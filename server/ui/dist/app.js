@@ -1702,13 +1702,26 @@ function renderEntries() {
     const row = document.createElement("div");
     row.className = "frow" + (e.isDir ? " is-dir" : "");
     row.dataset.vpath = vp;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
     if (state.selected.has(vp)) row.classList.add("selected");
 
     // 多选框
     const chk = document.createElement("div");
     chk.className = "fcheck";
+    chk.tabIndex = 0;
+    chk.setAttribute("role", "checkbox");
+    chk.setAttribute("aria-checked", state.selected.has(vp) ? "true" : "false");
+    chk.setAttribute("aria-label", "选择 " + e.name);
     chk.innerHTML = svgIcon("check");
     chk.onclick = (ev) => { ev.stopPropagation(); toggleSelect(vp); };
+    chk.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " " || ev.code === "Space") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleSelect(vp);
+      }
+    };
 
     // 图标 / 缩略图
     const iconMap = { dir: "folder", video: "video", image: "image", audio: "music", archive: "archive", file: "file" };
@@ -1801,6 +1814,15 @@ function renderEntries() {
     if (!e.isDir && state.mode !== "grid") {
       row.ondblclick = (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey) open(); };
     }
+    // 键盘可达:聚焦行后 Enter / Space 执行与点击相同的打开/预览动作
+    row.addEventListener("keydown", (ev) => {
+      if (ev.target !== row) return;
+      if (ev.key === "Enter" || ev.key === " " || ev.code === "Space") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        open();
+      }
+    });
 
     // 拖拽:把文件/文件夹拖到同目录(或任意)文件夹上即移动进去
     row.draggable = true;
@@ -1834,14 +1856,22 @@ function renderEntries() {
 }
 
 /* ============================================================ 多选 + 操作 */
+/* 让多选复选框的 aria-checked 始终跟随 state.selected */
+function syncRowAria() {
+  $$(".frow").forEach((r) => {
+    const chk = r.querySelector(".fcheck");
+    if (chk) chk.setAttribute("aria-checked", state.selected.has(r.dataset.vpath) ? "true" : "false");
+  });
+}
 function toggleSelect(vp) {
   if (state.selected.has(vp)) state.selected.delete(vp); else state.selected.add(vp);
   const row = $(`.frow[data-vpath="${cssEscape(vp)}"]`);
   if (row) row.classList.toggle("selected", state.selected.has(vp));
+  syncRowAria();
   updateSelBar();
 }
 function cssEscape(s) { return s.replace(/["\\]/g, "\\$&"); }
-function clearSelection() { state.selected.clear(); state.selectMode = false; $$(".frow.selected").forEach((r) => r.classList.remove("selected")); $("#file-list").classList.remove("selmode"); $("#btn-select").classList.remove("primary"); updateSelBar(); }
+function clearSelection() { state.selected.clear(); state.selectMode = false; $$(".frow.selected").forEach((r) => r.classList.remove("selected")); syncRowAria(); $("#file-list").classList.remove("selmode"); $("#btn-select").classList.remove("primary"); updateSelBar(); }
 function updateSelBar() {
   const n = state.selected.size;
   $("#selbar").hidden = n === 0;
@@ -1940,6 +1970,7 @@ function selectAll() {
   const base = state.curPath.replace(/\/$/, "");
   sortedEntries().forEach((e) => state.selected.add(base + "/" + e.name));
   $$(".frow").forEach((r) => { if (state.selected.has(r.dataset.vpath)) r.classList.add("selected"); });
+  syncRowAria();
   updateSelBar();
 }
 
@@ -1947,7 +1978,7 @@ $("#btn-select").onclick = () => {
   state.selectMode = !state.selectMode;
   $("#btn-select").classList.toggle("primary", state.selectMode);
   $("#file-list").classList.toggle("selmode", state.selectMode);
-  if (!state.selectMode) state.selected.clear(), $$(".frow.selected").forEach((r) => r.classList.remove("selected"));
+  if (!state.selectMode) state.selected.clear(), $$(".frow.selected").forEach((r) => r.classList.remove("selected")), syncRowAria();
   updateSelBar();
 };
 
@@ -2317,6 +2348,7 @@ function browseSelectIndex(i, extend) {
   const hi = extend ? Math.max(state.selAnchor, i) : i;
   for (let k = lo; k <= hi; k++) state.selected.add(browseBaseVPath(list[k]));
   $$(".frow").forEach((r) => r.classList.toggle("selected", state.selected.has(r.dataset.vpath)));
+  syncRowAria();
   updateSelBar();
   const target = document.querySelector('.frow[data-vpath="' + browseBaseVPath(list[i]) + '"]');
   if (target) target.scrollIntoView({ block: "nearest" });
@@ -2335,6 +2367,7 @@ function browsePreviewSelected() {
 function rowVPathIndex(vp) { return browseVisibleList().findIndex((en) => browseBaseVPath(en) === vp); }
 function syncRowSelection() {
   $$(".frow").forEach((r) => r.classList.toggle("selected", state.selected.has(r.dataset.vpath)));
+  syncRowAria();
   updateSelBar();
 }
 function toggleSelectRow(vp) {
@@ -2576,6 +2609,7 @@ $("#btn-viewmode").onclick = () => {
   localStorage.setItem("linnas_mode", state.mode);
   $("#btn-viewmode").innerHTML = svgIcon(state.mode === "grid" ? "list" : "grid");
   $("#btn-viewmode").title = state.mode === "grid" ? "切换为列表" : "切换为网格";
+  $("#btn-viewmode").setAttribute("aria-label", $("#btn-viewmode").title);
   if (state.entries.length) renderEntries();
 };
 $("#in-search").oninput = (e) => { state.filter = e.target.value; renderEntries(); };
@@ -2587,6 +2621,7 @@ function sortDirIcon() {
   const b = $("#btn-sortdir"); if (!b) return;
   b.innerHTML = svgIcon(state.sortDir === "desc" ? "arrow-down" : "arrow-up");
   b.title = state.sortDir === "desc" ? "当前:降序(点击升序)" : "当前:升序(点击降序)";
+  b.setAttribute("aria-label", b.title);
 }
 $("#btn-sortdir").onclick = () => {
   state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
@@ -3024,7 +3059,7 @@ function renderVault() {
     meta.querySelector(".vsub").textContent = (e.isDir ? "文件夹" : fmtSize(e.size)) + (!e.isDir && !e.encrypted ? "  ·  未加密" : "") + (e.modTime ? "  ·  " + fmtTime(e.modTime) : "");
     const acts2 = document.createElement("div");
     acts2.className = "facts";
-    const ab = (ic, title, fn, extra) => { const b = document.createElement("button"); b.className = "btn icon-btn " + (extra || ""); b.title = title; b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts2.appendChild(b); };
+    const ab = (ic, title, fn, extra) => { const b = document.createElement("button"); b.className = "btn icon-btn " + (extra || ""); b.title = title; b.setAttribute("aria-label", title); b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts2.appendChild(b); };
     const previewable = !e.isDir && (kind === "video" || kind === "audio" || kind === "image");
     // Ctrl/⌘+单击切换单项、Shift+单击范围选择;普通单击选中并打开/预览
     row.onclick = (ev) => {
@@ -4080,6 +4115,7 @@ function applyMusicVolume() {
     mb.classList.toggle("on", m);
     mb.textContent = m ? "🔇" : "🔊";
     mb.title = m ? "取消静音" : "静音";
+    mb.setAttribute("aria-label", mb.title);
     mb.setAttribute("aria-pressed", m ? "true" : "false");
   }
 }
@@ -4101,10 +4137,10 @@ function renderSleepLeft() {
     const left = Math.max(0, musicState.sleepEnd - Date.now());
     const text = "🌙 " + fmtClock(left / 1000);
     if (chip) { chip.hidden = false; chip.textContent = text; chip.title = "睡眠定时剩余 " + fmtClock(left / 1000) + "(点击可修改)"; }
-    if (sl) sl.title = "睡眠定时:" + fmtClock(left / 1000) + " 后暂停(点击修改)";
+    if (sl) { sl.title = "睡眠定时:" + fmtClock(left / 1000) + " 后暂停(点击修改)"; sl.setAttribute("aria-label", sl.title); }
   } else {
     if (chip) { chip.hidden = true; chip.textContent = ""; }
-    if (sl) sl.title = "睡眠定时:关(点击设置)";
+    if (sl) { sl.title = "睡眠定时:关(点击设置)"; sl.setAttribute("aria-label", sl.title); }
   }
 }
 function setSleepTimer(min) {
@@ -4279,6 +4315,7 @@ function renderMusicList() {
     const addBtn = document.createElement("span");
     addBtn.className = "ml-add";
     addBtn.title = "加入歌单";
+    addBtn.setAttribute("aria-label", "加入歌单");
     addBtn.textContent = "➕";
     addBtn.onclick = (ev) => { ev.stopPropagation(); openPlaylistMenu(addBtn, it); };
     ops.appendChild(addBtn);
@@ -4287,6 +4324,7 @@ function renderMusicList() {
       const rmBtn = document.createElement("span");
       rmBtn.className = "ml-remove";
       rmBtn.title = "移出歌单「" + curPl.name + "」";
+      rmBtn.setAttribute("aria-label", rmBtn.title);
       rmBtn.textContent = "➖";
       rmBtn.onclick = async (ev) => {
         ev.stopPropagation();
@@ -4367,6 +4405,7 @@ function syncMusicToggles() {
     md.classList.toggle("on", musicState.mode !== "all");
     md.setAttribute("aria-pressed", musicState.mode !== "all" ? "true" : "false");
     md.title = meta.title + "(点击切换:列表播放 → 单曲循环 → 随机播放)";
+    md.setAttribute("aria-label", md.title);
   }
   const sl = $("#music-sleep");
   if (sl) {
@@ -4642,7 +4681,7 @@ function renderMediaGrid() {
     const sb = document.createElement("div"); sb.className = "fsub"; sb.textContent = fmtSize(it.size) + (it.modTime ? "  ·  " + fmtTime(it.modTime) : "");
     meta.appendChild(nm); meta.appendChild(sb);
     const acts = document.createElement("div"); acts.className = "facts";
-    const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
+    const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.setAttribute("aria-label", t); b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
     const openIt = () => (kind === "audio" ? playMediaAudio(it) : openPreview(kind, it.path, it.name));
     ab("play", kind === "audio" ? "播放" : "预览", openIt);
     ab("info", "详情", () => showInfo(it.path));
@@ -4886,7 +4925,7 @@ function fileResultRow(it) {
   const sp = document.createElement("div"); sp.className = "spath"; sp.textContent = it.path;
   meta.appendChild(nm); meta.appendChild(sp);
   const acts = document.createElement("div"); acts.className = "facts";
-  const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
+  const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.setAttribute("aria-label", t); b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
   if (kind === "video" || kind === "audio" || kind === "image") ab("play", "预览", () => openPreview(kind, it.path, it.name));
   ab("folder", "打开位置", () => { openPath(it.path.replace(/\/[^/]*$/, "") || "/"); });
   row.appendChild(icon); row.appendChild(meta); row.appendChild(acts);
@@ -4913,7 +4952,7 @@ function dirResultRow(it) {
   meta.appendChild(nm); meta.appendChild(sp);
   const acts = document.createElement("div"); acts.className = "facts";
   const open = document.createElement("button");
-  open.className = "btn icon-btn"; open.title = "打开该文件夹";
+  open.className = "btn icon-btn"; open.title = "打开该文件夹"; open.setAttribute("aria-label", "打开该文件夹");
   open.innerHTML = svgIcon("folder");
   open.onclick = (ev) => { ev.stopPropagation(); openBookmarkDir(it); };
   acts.appendChild(open);
@@ -7451,6 +7490,7 @@ $("#btn-shares").onclick = showShares;
   $("#btn-settings").innerHTML = svgIcon("settings");
   $("#btn-viewmode").innerHTML = svgIcon(state.mode === "grid" ? "list" : "grid");
   $("#btn-viewmode").title = state.mode === "grid" ? "切换为列表" : "切换为网格";
+  $("#btn-viewmode").setAttribute("aria-label", $("#btn-viewmode").title);
   sortDirIcon();
   const ok = await checkHealth();
   if (ok) {

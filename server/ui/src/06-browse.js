@@ -89,13 +89,26 @@ function renderEntries() {
     const row = document.createElement("div");
     row.className = "frow" + (e.isDir ? " is-dir" : "");
     row.dataset.vpath = vp;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
     if (state.selected.has(vp)) row.classList.add("selected");
 
     // 多选框
     const chk = document.createElement("div");
     chk.className = "fcheck";
+    chk.tabIndex = 0;
+    chk.setAttribute("role", "checkbox");
+    chk.setAttribute("aria-checked", state.selected.has(vp) ? "true" : "false");
+    chk.setAttribute("aria-label", "选择 " + e.name);
     chk.innerHTML = svgIcon("check");
     chk.onclick = (ev) => { ev.stopPropagation(); toggleSelect(vp); };
+    chk.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " " || ev.code === "Space") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleSelect(vp);
+      }
+    };
 
     // 图标 / 缩略图
     const iconMap = { dir: "folder", video: "video", image: "image", audio: "music", archive: "archive", file: "file" };
@@ -188,6 +201,15 @@ function renderEntries() {
     if (!e.isDir && state.mode !== "grid") {
       row.ondblclick = (ev) => { if (!ev.ctrlKey && !ev.metaKey && !ev.shiftKey) open(); };
     }
+    // 键盘可达:聚焦行后 Enter / Space 执行与点击相同的打开/预览动作
+    row.addEventListener("keydown", (ev) => {
+      if (ev.target !== row) return;
+      if (ev.key === "Enter" || ev.key === " " || ev.code === "Space") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        open();
+      }
+    });
 
     // 拖拽:把文件/文件夹拖到同目录(或任意)文件夹上即移动进去
     row.draggable = true;
@@ -221,14 +243,22 @@ function renderEntries() {
 }
 
 /* ============================================================ 多选 + 操作 */
+/* 让多选复选框的 aria-checked 始终跟随 state.selected */
+function syncRowAria() {
+  $$(".frow").forEach((r) => {
+    const chk = r.querySelector(".fcheck");
+    if (chk) chk.setAttribute("aria-checked", state.selected.has(r.dataset.vpath) ? "true" : "false");
+  });
+}
 function toggleSelect(vp) {
   if (state.selected.has(vp)) state.selected.delete(vp); else state.selected.add(vp);
   const row = $(`.frow[data-vpath="${cssEscape(vp)}"]`);
   if (row) row.classList.toggle("selected", state.selected.has(vp));
+  syncRowAria();
   updateSelBar();
 }
 function cssEscape(s) { return s.replace(/["\\]/g, "\\$&"); }
-function clearSelection() { state.selected.clear(); state.selectMode = false; $$(".frow.selected").forEach((r) => r.classList.remove("selected")); $("#file-list").classList.remove("selmode"); $("#btn-select").classList.remove("primary"); updateSelBar(); }
+function clearSelection() { state.selected.clear(); state.selectMode = false; $$(".frow.selected").forEach((r) => r.classList.remove("selected")); syncRowAria(); $("#file-list").classList.remove("selmode"); $("#btn-select").classList.remove("primary"); updateSelBar(); }
 function updateSelBar() {
   const n = state.selected.size;
   $("#selbar").hidden = n === 0;
@@ -327,6 +357,7 @@ function selectAll() {
   const base = state.curPath.replace(/\/$/, "");
   sortedEntries().forEach((e) => state.selected.add(base + "/" + e.name));
   $$(".frow").forEach((r) => { if (state.selected.has(r.dataset.vpath)) r.classList.add("selected"); });
+  syncRowAria();
   updateSelBar();
 }
 
@@ -334,7 +365,7 @@ $("#btn-select").onclick = () => {
   state.selectMode = !state.selectMode;
   $("#btn-select").classList.toggle("primary", state.selectMode);
   $("#file-list").classList.toggle("selmode", state.selectMode);
-  if (!state.selectMode) state.selected.clear(), $$(".frow.selected").forEach((r) => r.classList.remove("selected"));
+  if (!state.selectMode) state.selected.clear(), $$(".frow.selected").forEach((r) => r.classList.remove("selected")), syncRowAria();
   updateSelBar();
 };
 

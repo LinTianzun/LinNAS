@@ -33,7 +33,7 @@
                     android:layout_height="wrap_content"
                     android:text="linNas"
                     android:textColor="?attr/lText"
-                    android:textSize="21sp"
+                    android:textSize="@dimen/text_brand"
                     android:textStyle="bold"
                     android:letterSpacing="0.01" />
 
@@ -45,7 +45,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="?attr/lTextDim"
-                    android:textSize="11sp" />
+                    android:textSize="@dimen/text_xs" />
             </LinearLayout>
 
             <LinearLayout
@@ -74,7 +74,7 @@
                     android:layout_marginStart="7dp"
                     android:text="未连接"
                     android:textColor="?attr/lText"
-                    android:textSize="12sp" />
+                    android:textSize="@dimen/text_caption" />
             </LinearLayout>
 
             <ImageButton
@@ -140,7 +140,7 @@
                         android:minWidth="0dp"
                         android:text="全库"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="13sp" />
+                        android:textSize="@dimen/text_sm" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSort"
@@ -150,7 +150,7 @@
                         android:minWidth="0dp"
                         android:text="名称"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="13sp"
+                        android:textSize="@dimen/text_sm"
                         app:icon="@drawable/ic_sort"
                         app:iconSize="18dp"
                         app:iconTint="?attr/lTextDim" />
@@ -191,7 +191,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="?attr/lText"
-                        android:textSize="14sp"
+                        android:textSize="@dimen/text_14"
                         android:maxLines="1"
                         android:inputType="text" />
                 </com.google.android.material.textfield.TextInputLayout>
@@ -240,7 +240,7 @@
                             android:layout_marginTop="14dp"
                             android:text="这里还没有文件"
                             android:textColor="?attr/lTextDim"
-                            android:textSize="14sp" />
+                            android:textSize="@dimen/text_14" />
                     </LinearLayout>
 
                     <!-- 长按文件进入多选后的底部操作条 -->
@@ -424,7 +424,7 @@
                         android:layout_height="wrap_content"
                         android:text="相册自动备份"
                         android:textColor="?attr/lText"
-                        android:textSize="19sp"
+                        android:textSize="@dimen/text_section_heading"
                         android:textStyle="bold"
                         android:letterSpacing="-0.01" />
 
@@ -456,7 +456,7 @@
                                     android:layout_weight="1"
                                     android:text="自动备份照片 / 视频"
                                     android:textColor="?attr/lText"
-                                    android:textSize="15sp" />
+                                    android:textSize="@dimen/text_md" />
 
                                 <com.google.android.material.materialswitch.MaterialSwitch
                                     android:id="@+id/swBackup"
@@ -483,7 +483,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:textColor="?attr/lText"
-                                    android:textSize="14sp"
+                                    android:textSize="@dimen/text_14"
                                     android:inputType="text" />
                             </com.google.android.material.textfield.TextInputLayout>
 
@@ -515,7 +515,7 @@
                                     android:layout_weight="1"
                                     android:text="仅在 WiFi 下备份"
                                     android:textColor="?attr/lTextDim"
-                                    android:textSize="14sp" />
+                                    android:textSize="@dimen/text_14" />
 
                                 <com.google.android.material.materialswitch.MaterialSwitch
                                     android:id="@+id/swWifi"
@@ -529,7 +529,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
                                 android:textColor="?attr/lTextDim"
-                                android:textSize="12sp" />
+                                android:textSize="@dimen/text_caption" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -645,7 +645,7 @@
                             android:layout_height="wrap_content"
                             android:minWidth="0dp"
                             android:text="清除已完成"
-                            android:textSize="12sp" />
+                            android:textSize="@dimen/text_caption" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -662,7 +662,7 @@
                         android:paddingTop="16dp"
                         android:text="暂无上传任务"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="13sp" />
+                        android:textSize="@dimen/text_sm" />
 
                     <TextView
                         style="@style/TextLabel"
@@ -685,7 +685,7 @@
                         android:paddingTop="10dp"
                         android:text="暂无离线缓存"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="13sp" />
+                        android:textSize="@dimen/text_sm" />
 
                     <TextView
                         style="@style/TextLabel"
@@ -720,7 +720,7 @@
                             android:layout_weight="1"
                             android:text="下载保存位置"
                             android:textColor="?attr/lText"
-                            android:textSize="14sp" />
+                            android:textSize="@dimen/text_14" />
 
                         <TextView
                             android:id="@+id/setDownloadDir"
@@ -729,7 +729,7 @@
                             android:maxLines="1"
                             android:ellipsize="end"
                             android:textColor="?attr/lTextDim"
-                            android:textSize="13sp" />
+                            android:textSize="@dimen/text_sm" />
 
                         <ImageView
                             style="@style/RowChevron"
@@ -751,7 +751,7 @@
                         android:paddingTop="10dp"
                         android:text="暂无下载任务"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="13sp" />
+                        android:textSize="@dimen/text_sm" />
                 </LinearLayout>
             </ScrollView>
 
@@ -841,7 +841,7 @@
                                         android:maxLines="1"
                                         android:text="未连接"
                                         android:textColor="?attr/lText"
-                                        android:textSize="16sp"
+                                        android:textSize="@dimen/text_base"
                                         android:textStyle="bold" />
 
                                     <TextView
@@ -1202,8 +1202,8 @@
                                     android:minWidth="24dp"
                                     android:paddingStart="7dp"
                                     android:paddingEnd="7dp"
-                                    android:textColor="#FFFFFFFF"
-                                    android:textSize="11sp"
+                                    android:textColor="@color/white"
+                                    android:textSize="@dimen/text_xs"
                                     android:textStyle="bold"
                                     android:visibility="gone" />
 
@@ -1587,7 +1587,7 @@
                                         android:layout_height="wrap_content"
                                         android:text="linNas App"
                                         android:textColor="?attr/lText"
-                                        android:textSize="15sp"
+                                        android:textSize="@dimen/text_md"
                                         android:textStyle="bold" />
 
                                     <TextView
@@ -1606,7 +1606,7 @@
                                 android:lineSpacingExtra="3dp"
                                 android:text="手机与电脑连同一 WiFi 即可自动发现服务器,首次连接后会记住。"
                                 android:textColor="?attr/lTextDim"
-                                android:textSize="12sp" />
+                                android:textSize="@dimen/text_caption" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>

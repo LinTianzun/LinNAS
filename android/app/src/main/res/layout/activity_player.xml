@@ -21,7 +21,7 @@
         android:id="@+id/videoContainer"
         android:layout_width="match_parent"
         android:layout_height="235dp"
-        android:background="#000000">
+        android:background="@color/player_scrim_solid">
 
         <androidx.media3.ui.PlayerView
             android:id="@+id/player_view"
@@ -39,13 +39,13 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:background="@drawable/bg_pill"
-            android:backgroundTint="#B3000000"
+            android:backgroundTint="@color/scrim_top"
             android:paddingStart="16dp"
             android:paddingTop="9dp"
             android:paddingEnd="16dp"
             android:paddingBottom="9dp"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textColor="@color/player_fg"
+            android:textSize="@dimen/text_sm"
             android:visibility="gone" />
 
         <!-- 竖屏视频上的返回 + 中央播放键 -->
@@ -65,7 +65,7 @@
                 android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_back"
-                android:tint="#FFFFFF" />
+                android:tint="@color/player_fg" />
 
             <ImageButton
                 android:id="@+id/btn_portrait_play"
@@ -77,7 +77,7 @@
                 android:padding="16dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_pause"
-                android:tint="#FFFFFF" />
+                android:tint="@color/player_fg" />
             <ImageButton
                 android:id="@+id/btn_fullscreen"
                 android:layout_width="40dp"
@@ -89,7 +89,7 @@
                 android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_player_fullscreen"
-                android:tint="#FFFFFF" />
+                android:tint="@color/player_fg" />
         </FrameLayout>
 
         <!-- 横屏沉浸式控制层 -->
@@ -120,7 +120,7 @@
                     android:padding="10dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_back"
-                    android:tint="#FFFFFF" />
+                    android:tint="@color/player_fg" />
 
                 <TextView
                     android:id="@+id/player_title"
@@ -130,8 +130,8 @@
                     android:layout_weight="1"
                     android:ellipsize="middle"
                     android:maxLines="1"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp" />
+                    android:textColor="@color/player_fg"
+                    android:textSize="@dimen/text_md" />
 
                 <ImageButton
                     android:id="@+id/btn_more"
@@ -142,7 +142,7 @@
                     android:padding="10dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_more"
-                    android:tint="#FFFFFF" />
+                    android:tint="@color/player_fg" />
                 <ImageButton
                     android:id="@+id/btn_exit_fullscreen"
                     android:layout_width="44dp"
@@ -152,7 +152,7 @@
                     android:padding="10dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_player_portrait"
-                    android:tint="#FFFFFF" />
+                    android:tint="@color/player_fg" />
             </LinearLayout>
 
             <Space
@@ -176,7 +176,7 @@
                     android:padding="12dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_skip_prev"
-                    android:tint="#FFFFFF"
+                    android:tint="@color/player_fg"
                     android:visibility="gone" />
 
                 <com.google.android.material.button.MaterialButton
@@ -184,7 +184,7 @@
                     style="@style/ChipButton"
                     android:layout_marginStart="10dp"
                     android:text="-10s"
-                    android:textColor="#FFFFFF" />
+                    android:textColor="@color/player_fg" />
 
                 <ImageButton
                     android:id="@+id/btn_play"
@@ -197,13 +197,13 @@
                     android:padding="14dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_pause"
-                    android:tint="#FFFFFF" />
+                    android:tint="@color/player_fg" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_seek_fwd"
                     style="@style/ChipButton"
                     android:text="+10s"
-                    android:textColor="#FFFFFF" />
+                    android:textColor="@color/player_fg" />
 
                 <ImageButton
                     android:id="@+id/btn_next"
@@ -215,7 +215,7 @@
                     android:padding="12dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_skip_next"
-                    android:tint="#FFFFFF"
+                    android:tint="@color/player_fg"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -250,8 +250,8 @@
                         android:layout_width="54dp"
                         android:layout_height="wrap_content"
                         android:text="0:00"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/player_fg"
+                        android:textSize="@dimen/text_caption" />
 
                     <SeekBar
                         android:id="@+id/player_seek_land"
@@ -265,10 +265,10 @@
                         android:paddingTop="8dp"
                         android:paddingEnd="0dp"
                         android:paddingBottom="8dp"
-                        android:progressBackgroundTint="#59FFFFFF"
-                        android:progressTint="#FFFFFF"
+                        android:progressBackgroundTint="@color/player_fg_35"
+                        android:progressTint="@color/player_fg"
                         android:splitTrack="false"
-                        android:thumbTint="#FFFFFF" />
+                        android:thumbTint="@color/player_fg" />
 
                     <TextView
                         android:id="@+id/tv_dur"
@@ -276,8 +276,8 @@
                         android:layout_height="wrap_content"
                         android:gravity="end"
                         android:text="0:00"
-                        android:textColor="#B3FFFFFF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/player_fg_70"
+                        android:textSize="@dimen/text_caption" />
                 </LinearLayout>
 
                 <!-- 第二行:左侧分辨率标签,右侧紧凑文字按钮(画面比例 / 字幕 / 倍速 / 选集,B 站式右下角);
@@ -293,8 +293,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="自动"
-                        android:textColor="#99FFFFFF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/player_fg_60"
+                        android:textSize="@dimen/text_caption" />
 
                     <Space
                         android:layout_width="0dp"
@@ -313,8 +313,8 @@
                         android:paddingEnd="10dp"
                         android:paddingBottom="5dp"
                         android:text="适应"
-                        android:textColor="#E6FFFFFF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/player_fg_90"
+                        android:textSize="@dimen/text_caption" />
 
                     <TextView
                         android:id="@+id/btn_subtitle"
@@ -329,8 +329,8 @@
                         android:paddingEnd="10dp"
                         android:paddingBottom="5dp"
                         android:text="字幕"
-                        android:textColor="#E6FFFFFF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/player_fg_90"
+                        android:textSize="@dimen/text_caption" />
 
                     <TextView
                         android:id="@+id/btn_speed"
@@ -345,8 +345,8 @@
                         android:paddingEnd="10dp"
                         android:paddingBottom="5dp"
                         android:text="1.0x"
-                        android:textColor="#E6FFFFFF"
-                        android:textSize="12sp" />
+                        android:textColor="@color/player_fg_90"
+                        android:textSize="@dimen/text_caption" />
 
                     <!-- 选集在最右(横屏可见、竖屏由代码隐藏),仅当存在多集时才显示 -->
                     <TextView
@@ -362,8 +362,8 @@
                         android:paddingEnd="10dp"
                         android:paddingBottom="5dp"
                         android:text="选集"
-                        android:textColor="#E6FFFFFF"
-                        android:textSize="12sp"
+                        android:textColor="@color/player_fg_90"
+                        android:textSize="@dimen/text_caption"
                         android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
@@ -374,7 +374,7 @@
             android:id="@+id/landEpisodeScrim"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#4D000000"
+            android:background="@color/player_scrim_30"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone" />
@@ -408,8 +408,8 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
+                    android:textColor="@color/player_fg"
+                    android:textSize="@dimen/text_md"
                     android:textStyle="bold" />
 
                 <ImageButton
@@ -421,7 +421,7 @@
                     android:padding="8dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_close"
-                    android:tint="#FFFFFF" />
+                    android:tint="@color/player_fg" />
             </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
@@ -439,7 +439,7 @@
             android:id="@+id/playerMoreScrim"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#4D000000"
+            android:background="@color/player_scrim_30"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone" />
@@ -476,8 +476,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="更多"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
+                    android:textColor="@color/player_fg"
+                    android:textSize="@dimen/text_md"
                     android:textStyle="bold" />
 
                 <ImageButton
@@ -489,7 +489,7 @@
                     android:padding="8dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_close"
-                    android:tint="#FFFFFF" />
+                    android:tint="@color/player_fg" />
             </LinearLayout>
 
             <!-- 内容容器:横竖屏共用同一份「更多」内容(buildMoreContent),横屏直接挂这里 -->
@@ -527,7 +527,7 @@
                 android:ellipsize="end"
                 android:maxLines="2"
                 android:textColor="?attr/lText"
-                android:textSize="18sp"
+                android:textSize="@dimen/text_player_title"
                 android:textStyle="bold" />
 
             <!-- 简介折叠条:点一下整体收起/展开下方的 meta + 简介(选集区不参与折叠) -->
@@ -551,7 +551,7 @@
                     android:layout_weight="1"
                     android:text="简介 · 展开"
                     android:textColor="?attr/lTextDim"
-                    android:textSize="13sp" />
+                    android:textSize="@dimen/text_sm" />
 
                 <ImageView
                     android:id="@+id/img_detail_chevron"
@@ -578,7 +578,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:textColor="?attr/lTextDim"
-                    android:textSize="12sp" />
+                    android:textSize="@dimen/text_caption" />
 
                 <View
                     android:layout_width="match_parent"
@@ -593,7 +593,7 @@
                     android:layout_marginTop="12dp"
                     android:text="简介"
                     android:textColor="?attr/lText"
-                    android:textSize="14sp"
+                    android:textSize="@dimen/text_14"
                     android:textStyle="bold" />
 
                 <TextView
@@ -603,7 +603,7 @@
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="3dp"
                     android:textColor="?attr/lTextDim"
-                    android:textSize="13sp" />
+                    android:textSize="@dimen/text_sm" />
             </LinearLayout>
 
             <!-- 进度 -->
@@ -620,7 +620,7 @@
                     android:layout_height="wrap_content"
                     android:text="0:00"
                     android:textColor="?attr/lText"
-                    android:textSize="12sp" />
+                    android:textSize="@dimen/text_caption" />
 
                 <SeekBar
                     android:id="@+id/player_seek"
@@ -646,7 +646,7 @@
                     android:gravity="end"
                     android:text="0:00"
                     android:textColor="?attr/lTextDim"
-                    android:textSize="12sp" />
+                    android:textSize="@dimen/text_caption" />
             </LinearLayout>
 
             <!-- 操作行:倍速 / 字幕 / 画中画 / 更多 -->
@@ -686,7 +686,7 @@
                         android:layout_marginTop="6dp"
                         android:text="倍速"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="11sp" />
+                        android:textSize="@dimen/text_xs" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -719,7 +719,7 @@
                         android:layout_marginTop="6dp"
                         android:text="字幕"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="11sp" />
+                        android:textSize="@dimen/text_xs" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -753,7 +753,7 @@
                         android:layout_marginTop="6dp"
                         android:text="画中画"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="11sp" />
+                        android:textSize="@dimen/text_xs" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -785,7 +785,7 @@
                         android:layout_marginTop="6dp"
                         android:text="更多"
                         android:textColor="?attr/lTextDim"
-                        android:textSize="11sp" />
+                        android:textSize="@dimen/text_xs" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -819,7 +819,7 @@
                 android:layout_weight="1"
                 android:text="选集"
                 android:textColor="?attr/lText"
-                android:textSize="14sp"
+                android:textSize="@dimen/text_14"
                 android:textStyle="bold" />
 
             <com.google.android.material.button.MaterialButton

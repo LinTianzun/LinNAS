@@ -382,6 +382,7 @@ function applyMusicVolume() {
     mb.classList.toggle("on", m);
     mb.textContent = m ? "🔇" : "🔊";
     mb.title = m ? "取消静音" : "静音";
+    mb.setAttribute("aria-label", mb.title);
     mb.setAttribute("aria-pressed", m ? "true" : "false");
   }
 }
@@ -403,10 +404,10 @@ function renderSleepLeft() {
     const left = Math.max(0, musicState.sleepEnd - Date.now());
     const text = "🌙 " + fmtClock(left / 1000);
     if (chip) { chip.hidden = false; chip.textContent = text; chip.title = "睡眠定时剩余 " + fmtClock(left / 1000) + "(点击可修改)"; }
-    if (sl) sl.title = "睡眠定时:" + fmtClock(left / 1000) + " 后暂停(点击修改)";
+    if (sl) { sl.title = "睡眠定时:" + fmtClock(left / 1000) + " 后暂停(点击修改)"; sl.setAttribute("aria-label", sl.title); }
   } else {
     if (chip) { chip.hidden = true; chip.textContent = ""; }
-    if (sl) sl.title = "睡眠定时:关(点击设置)";
+    if (sl) { sl.title = "睡眠定时:关(点击设置)"; sl.setAttribute("aria-label", sl.title); }
   }
 }
 function setSleepTimer(min) {
@@ -581,6 +582,7 @@ function renderMusicList() {
     const addBtn = document.createElement("span");
     addBtn.className = "ml-add";
     addBtn.title = "加入歌单";
+    addBtn.setAttribute("aria-label", "加入歌单");
     addBtn.textContent = "➕";
     addBtn.onclick = (ev) => { ev.stopPropagation(); openPlaylistMenu(addBtn, it); };
     ops.appendChild(addBtn);
@@ -589,6 +591,7 @@ function renderMusicList() {
       const rmBtn = document.createElement("span");
       rmBtn.className = "ml-remove";
       rmBtn.title = "移出歌单「" + curPl.name + "」";
+      rmBtn.setAttribute("aria-label", rmBtn.title);
       rmBtn.textContent = "➖";
       rmBtn.onclick = async (ev) => {
         ev.stopPropagation();
@@ -669,6 +672,7 @@ function syncMusicToggles() {
     md.classList.toggle("on", musicState.mode !== "all");
     md.setAttribute("aria-pressed", musicState.mode !== "all" ? "true" : "false");
     md.title = meta.title + "(点击切换:列表播放 → 单曲循环 → 随机播放)";
+    md.setAttribute("aria-label", md.title);
   }
   const sl = $("#music-sleep");
   if (sl) {

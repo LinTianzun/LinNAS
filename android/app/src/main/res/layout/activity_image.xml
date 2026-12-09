@@ -4,7 +4,7 @@
     android:id="@+id/ivRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF000000">
+    android:background="@color/image_viewer_bg">
 
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/imagePager"
@@ -19,7 +19,7 @@
         android:layout_gravity="top"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="#99000000"
+        android:background="@color/image_scrim_60"
         android:paddingStart="4dp"
         android:paddingEnd="7dp"
         android:paddingTop="6dp"
@@ -48,16 +48,16 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:textColor="#FFFFFFFF"
-                android:textSize="16sp" />
+                android:textColor="@color/player_fg"
+                android:textSize="@dimen/text_base" />
 
             <TextView
                 android:id="@+id/tvIndex"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="1dp"
-                android:textColor="#B3FFFFFF"
-                android:textSize="12sp" />
+                android:textColor="@color/player_fg_70"
+                android:textSize="@dimen/text_caption" />
         </LinearLayout>
 
         <ImageButton
@@ -102,15 +102,15 @@
         android:layout_gravity="bottom"
         android:orientation="horizontal"
         android:gravity="center"
-        android:background="#66000000"
+        android:background="@color/image_scrim_40"
         android:padding="12dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="双指缩放 · 双击放大 · 点击屏幕切换界面"
-            android:textColor="#B3FFFFFF"
-            android:textSize="12sp" />
+            android:textColor="@color/player_fg_70"
+            android:textSize="@dimen/text_caption" />
     </LinearLayout>
 
 </FrameLayout>

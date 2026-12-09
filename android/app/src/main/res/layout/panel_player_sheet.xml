@@ -46,8 +46,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
+                android:textColor="@color/player_fg"
+                android:textSize="@dimen/text_base"
                 android:textStyle="bold" />
 
             <ImageButton
@@ -59,7 +59,7 @@
                 android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_close"
-                android:tint="#FFFFFF" />
+                android:tint="@color/player_fg" />
         </LinearLayout>
 
         <!-- 内容由代码填充(单选行 / 说明文字 / 按钮行),间距在代码里统一 8~12dp -->

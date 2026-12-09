@@ -49,4 +49,11 @@
     <dimen name="button_height">44dp</dimen>
     <dimen name="touch_target">44dp</dimen>
     <dimen name="card_padding">16dp</dimen>
+
+    <!-- 补充字号：保持原有视觉尺寸，避免 14sp→15sp 的度量漂移 -->
+    <dimen name="text_14">14sp</dimen>
+    <dimen name="text_base">16sp</dimen>
+    <dimen name="text_player_title">18sp</dimen>
+    <dimen name="text_section_heading">19sp</dimen>
+    <dimen name="text_brand">21sp</dimen>
 </resources>

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -22,10 +23,13 @@ import (
 type Index struct {
 	db *sql.DB
 
-	// bg 跟踪 UpdatePaths 等后台增量索引协程。Close 会等待它们退出,
+	// bg 跟踪所有会写索引库的后台协程。Close 会先取消再等待它们退出,
 	// 避免测试/关停时临时目录先被清理、或 sqlite 连接被提前关闭
 	// (症状: t.TempDir RemoveAll "directory not empty" / "sql: database is closed")。
-	bg sync.WaitGroup
+	bg      sync.WaitGroup
+	ctx     context.Context
+	cancel  context.CancelFunc
+	closing bool // 受 mu 保护:Close 后不再接受新后台任务
 
 	mu          sync.Mutex
 	scanning    bool
@@ -42,6 +46,40 @@ type Index struct {
 	io *ioLimiter
 }
 
+// startBG 在索引未关闭时启动一个被 bg 跟踪的后台任务。
+// 返回 false 表示已经在关停,任务被丢弃。
+func (ix *Index) startBG(fn func()) bool {
+	ix.mu.Lock()
+	if ix.closing || ix.ctx.Err() != nil {
+		ix.mu.Unlock()
+		return false
+	}
+	ix.bg.Add(1)
+	ix.mu.Unlock()
+	go func() {
+		defer ix.bg.Done()
+		fn()
+	}()
+	return true
+}
+
+// stopping 报告索引是否正在/已经关闭;长 WalkDir 循环用它 cooperative 退出。
+func (ix *Index) stopping() bool {
+	return ix.ctx.Err() != nil
+}
+
+// sleepOrStop 等待 d,若索引被关闭提前返回 false。
+func (ix *Index) sleepOrStop(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return !ix.stopping()
+	case <-ix.ctx.Done():
+		return false
+	}
+}
+
 // SetAfterIndex 注册扫描/对账完成后调用的回调(在后台 goroutine 中执行,不阻塞索引)。
 func (ix *Index) SetAfterIndex(fn func()) {
 	ix.afterIndexMu.Lock()
@@ -55,7 +93,7 @@ func (ix *Index) fireAfterIndex() {
 	fn := ix.afterIndex
 	ix.afterIndexMu.Unlock()
 	if fn != nil {
-		go fn()
+		ix.startBG(fn)
 	}
 }
 
@@ -82,6 +120,8 @@ func OpenIndex(dataDir string) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ix := &Index{db: db, ctx: ctx, cancel: cancel}
 	db.SetMaxOpenConns(4)
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS files (
 		lib_id   TEXT NOT NULL,
@@ -166,7 +206,6 @@ func OpenIndex(dataDir string) (*Index, error) {
 			return nil, err
 		}
 	}
-	ix := &Index{db: db}
 	// 老库切到 auto_vacuum=INCREMENTAL(只发生一次,需要一次 VACUUM)。
 	// 失败只记日志:维护仍然可用,只是无法归还空闲页。
 	if err := ix.enableIncrementalVacuum(); err != nil {
@@ -208,6 +247,9 @@ func (ix *Index) ensureSearchIndexes() {
 		{ftsContentSchema, `INSERT INTO content_fts(content_fts) VALUES('rebuild')`, "content_fts", "content"},
 		{ftsFilesSchema, `INSERT INTO files_fts(files_fts) VALUES('rebuild')`, "files_fts", "files"},
 	} {
+		if ix.stopping() {
+			return
+		}
 		var v string
 		err := ix.db.QueryRow(`SELECT v FROM meta WHERE k = ?`, job.marker).Scan(&v)
 		if err == nil && v == "1" {
@@ -254,7 +296,22 @@ func (ix *Index) lastScanText() string {
 }
 
 func (ix *Index) Close() error {
-	ix.bg.Wait()
+	ix.mu.Lock()
+	if ix.closing {
+		ix.mu.Unlock()
+		return nil
+	}
+	ix.closing = true
+	ix.mu.Unlock()
+	ix.cancel()
+	// 后台任务收到 ctx 取消后会在 WalkDir/循环检查点退出;兜底 20s 避免卡死关停。
+	done := make(chan struct{})
+	go func() { ix.bg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		log.Printf("索引后台任务关停超时,继续关闭数据库")
+	}
 	return ix.db.Close()
 }
 
@@ -401,12 +458,15 @@ func (ix *Index) ScanAll(cfg *Config) {
 	ix.scanNote = "扫描中…"
 	ix.mu.Unlock()
 
-	go func() {
+	ix.startBG(func() {
 		start := time.Now()
 		vaultDir := vaultDirForConfig(&cfgSnapshot)
 		var scanErrors []string
 		scannedLibs := make(map[string]bool)
 		for _, lib := range cfgSnapshot.Libraries {
+			if ix.stopping() {
+				return
+			}
 			if !lib.Enabled {
 				continue
 			}
@@ -455,8 +515,10 @@ func (ix *Index) ScanAll(cfg *Config) {
 		ix.mu.Unlock()
 		log.Printf("索引扫描结束: %s (用时 %s)", note, time.Since(start).Round(time.Second))
 		// 扫描结束后触发内容索引增量入队(异步,不阻塞)。
-		ix.fireAfterIndex()
-	}()
+		if !ix.stopping() {
+			ix.fireAfterIndex()
+		}
+	})
 }
 
 func (ix *Index) removeUnconfiguredLibraries(enabled map[string]bool) error {
@@ -553,6 +615,9 @@ func (ix *Index) scanLib(cfg *Config, lib Library, vaultDir string) error {
 
 	count := 0
 	walkErr := filepath.WalkDir(lib.Path, func(p string, d fs.DirEntry, err error) error {
+		if ix.stopping() {
+			return context.Canceled
+		}
 		if err != nil {
 			return err
 		}
@@ -670,11 +735,12 @@ func (ix *Index) UpdatePaths(cfg *Config, changes ...IndexChange) {
 	for i := range cfgSnapshot.Libraries {
 		cfgSnapshot.Libraries[i].Exclude = append([]string(nil), cfgSnapshot.Libraries[i].Exclude...)
 	}
-	ix.bg.Add(1)
-	go func() {
-		defer ix.bg.Done()
+	ix.startBG(func() {
 		vaultDir := vaultDirForConfig(&cfgSnapshot)
 		for _, ch := range changes {
+			if ix.stopping() {
+				return
+			}
 			if ch.Remove != "" {
 				ix.removeSubtreeRows(libIDOf(ch.Remove), ch.Remove)
 			}
@@ -687,7 +753,7 @@ func (ix *Index) UpdatePaths(cfg *Config, changes ...IndexChange) {
 		if err := ix.refreshCount(); err != nil {
 			log.Printf("更新索引计数失败: %v", err)
 		}
-	}()
+	})
 }
 
 // libIDOf returns the library id part of a virtual path ("" when empty).
@@ -894,19 +960,25 @@ func (ix *Index) RescanLib(cfg *Config, libID string) {
 	if busy {
 		return
 	}
-	go func() {
+	ix.startBG(func() {
+		if ix.stopping() {
+			return
+		}
 		if _, err := os.Stat(lib.Path); err != nil {
 			log.Printf("库 %s 不可用,跳过增量扫描: %v", lib.Name, err)
 			return
 		}
 		if err := ix.scanLib(&cfgSnapshot, *lib, vaultDirForConfig(&cfgSnapshot)); err != nil {
+			if ix.stopping() {
+				return
+			}
 			log.Printf("库 %s 增量扫描失败,保留旧索引: %v", lib.Name, err)
 			return
 		}
-		if err := ix.refreshCount(); err != nil {
+		if err := ix.refreshCount(); err != nil && !ix.stopping() {
 			log.Printf("更新索引计数失败: %v", err)
 		}
-	}()
+	})
 }
 
 // ============================================================
@@ -942,6 +1014,9 @@ func (ix *Index) ReconcileLib(cfg *Config, lib Library) error {
 
 	disk := make(map[string]reconcileRow)
 	walkErr := filepath.WalkDir(lib.Path, func(p string, d fs.DirEntry, err error) error {
+		if ix.stopping() {
+			return context.Canceled
+		}
 		if err != nil {
 			return err
 		}
@@ -1046,9 +1121,34 @@ func (ix *Index) ReconcileLib(cfg *Config, lib Library) error {
 	return nil
 }
 
-// ReconcileAll 对每个启用库调用 ReconcileLib,最后刷新计数。
-// reconciling 受 ix.mu 保护,防止重入;全量扫描进行中直接跳过。
-func (ix *Index) ReconcileAll(cfg *Config) {
+// StartReconcileAll 在后台单飞触发一次全库对账(供 HTTP /api/index/refresh 使用)。
+// 返回 true 表示任务已启动;扫描/对账进行中或索引关闭时返回 false。
+func (ix *Index) StartReconcileAll(cfg *Config) bool {
+	ix.mu.Lock()
+	if ix.closing || ix.scanning || ix.reconciling {
+		ix.mu.Unlock()
+		return false
+	}
+	ix.reconciling = true
+	ix.mu.Unlock()
+	accepted := ix.startBG(func() {
+		defer func() {
+			ix.mu.Lock()
+			ix.reconciling = false
+			ix.mu.Unlock()
+		}()
+		ix.reconcileAllWork(cfg)
+	})
+	if !accepted {
+		ix.mu.Lock()
+		ix.reconciling = false
+		ix.mu.Unlock()
+	}
+	return accepted
+}
+
+// reconcileAllWork 是全库对账的实际工作体(同步),由 ReconcileAll 与 StartReconcileAll 复用。
+func (ix *Index) reconcileAllWork(cfg *Config) {
 	cfgSnapshot := *cfg
 	cfgSnapshot.Libraries = append([]Library(nil), cfg.Libraries...)
 	for i := range cfgSnapshot.Libraries {
@@ -1056,8 +1156,38 @@ func (ix *Index) ReconcileAll(cfg *Config) {
 		cfgSnapshot.Libraries[i].MediaHide = append([]string(nil), cfgSnapshot.Libraries[i].MediaHide...)
 	}
 
+	for _, lib := range cfgSnapshot.Libraries {
+		if ix.stopping() {
+			return
+		}
+		if !lib.Enabled {
+			continue
+		}
+		if err := ix.ReconcileLib(&cfgSnapshot, lib); err != nil {
+			if ix.stopping() {
+				return
+			}
+			log.Printf("库 %s 对账失败,保留旧索引: %v", lib.Name, err)
+		}
+	}
+	if err := ix.refreshCount(); err != nil && !ix.stopping() {
+		log.Printf("更新索引计数失败: %v", err)
+	}
+	if ix.stopping() {
+		return
+	}
+	// 对账完成后记一条空间快照(失败只记日志,不影响对账结果)。
+	if err := ix.Snapshot(); err != nil {
+		log.Printf("记录存储空间快照失败: %v", err)
+	}
+	// 对账结束后触发内容索引增量入队(异步,不阻塞)。
+	ix.fireAfterIndex()
+}
+
+// ReconcileAll 对每个启用库同步对账(供周期任务/内部调用);reconciling 防止重入。
+func (ix *Index) ReconcileAll(cfg *Config) {
 	ix.mu.Lock()
-	if ix.scanning || ix.reconciling {
+	if ix.closing || ix.scanning || ix.reconciling {
 		ix.mu.Unlock()
 		return
 	}
@@ -1068,38 +1198,30 @@ func (ix *Index) ReconcileAll(cfg *Config) {
 		ix.reconciling = false
 		ix.mu.Unlock()
 	}()
-
-	for _, lib := range cfgSnapshot.Libraries {
-		if !lib.Enabled {
-			continue
-		}
-		if err := ix.ReconcileLib(&cfgSnapshot, lib); err != nil {
-			log.Printf("库 %s 对账失败,保留旧索引: %v", lib.Name, err)
-		}
-	}
-	if err := ix.refreshCount(); err != nil {
-		log.Printf("更新索引计数失败: %v", err)
-	}
-	// 对账完成后记一条空间快照(失败只记日志,不影响对账结果)。
-	if err := ix.Snapshot(); err != nil {
-		log.Printf("记录存储空间快照失败: %v", err)
-	}
-	// 对账结束后触发内容索引增量入队(异步,不阻塞)。
-	ix.fireAfterIndex()
+	ix.reconcileAllWork(cfg)
 }
+
+// ReconcileAllSync 无条件同步对账(供测试使用,绕过扫描/重入检查)。
+func (ix *Index) ReconcileAllSync(cfg *Config) { ix.reconcileAllWork(cfg) }
 
 // RemoveLibRows drops every indexed row of one library (used when a library is
 // removed from the config or disabled).
 func (ix *Index) RemoveLibRows(libID string) {
-	go func() {
+	ix.startBG(func() {
+		if ix.stopping() {
+			return
+		}
 		if _, err := ix.db.Exec(`DELETE FROM files WHERE lib_id = ?`, libID); err != nil {
+			if ix.stopping() {
+				return
+			}
 			log.Printf("移除库 %s 索引失败: %v", libID, err)
 			return
 		}
-		if err := ix.refreshCount(); err != nil {
+		if err := ix.refreshCount(); err != nil && !ix.stopping() {
 			log.Printf("更新索引计数失败: %v", err)
 		}
-	}()
+	})
 }
 
 func kindForExt(ext string) string {
@@ -1354,10 +1476,11 @@ func (ix *Index) Status() map[string]any {
 		last = ix.lastScan.Unix()
 	}
 	return map[string]any{
-		"scanning":  ix.scanning,
-		"note":      ix.scanNote,
-		"fileCount": ix.fileCount,
-		"lastScan":  last,
+		"scanning":    ix.scanning,
+		"reconciling": ix.reconciling,
+		"note":        ix.scanNote,
+		"fileCount":   ix.fileCount,
+		"lastScan":    last,
 	}
 }
 

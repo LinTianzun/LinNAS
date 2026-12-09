@@ -1,6 +1,6 @@
 # LinNAS — 本地云盘/NAS 方案与版本路线图
 
-> 当前组件版本（2026-12-09）：Windows 服务端 **1.9.10**；Android 客户端 **1.8.21**（`versionCode` 30）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
+> 当前组件版本（2026-12-09）：Windows 服务端 **1.9.11**；Android 客户端 **1.8.22**（`versionCode` 31）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
 
 > 下文保留早期技术决策与里程碑记录；历史版本号描述当时状态，不代表当前版本。
 
@@ -629,3 +629,20 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
 - 五任务②（`ee31544`）：Android 主页头部左侧区 `0dp+layout_weight=1` + `diskInfo` 单行省略号，长存储库名不再挤掉「已连接」与刷新/更多；Android 升 1.8.21 (30)。
 
 **发布**：服务端 1.9.8→**1.9.10**（sep 发布节奏：1.9.9 含①③④⑤，1.9.10 含 CI 修复 + syso 1.9.10.0），tag `v1.9.10` 触发 CI 出 exe + APK + SHA256。
+
+### M27 双端 P0/P1 审计修复 + 发布 v1.9.11（2026-12-09，服务端 1.9.11 + Android 1.8.22/31）
+> 状态：已实现，等待 tag `v1.9.11` 触发 CI 发布。
+
+**P0（按审计推荐全部完成）**：
+- 服务端 `Index` 关停竞态：新增可取消 `ctx` + 统一 `startBG`，`Close()` 取消并等待后台任务（20s 兜底），关闭后拒绝新后台任务；所有长 `WalkDir`/sleep 循环加 cooperative 退出点。回归 `server/index_shutdown_test.go`。
+- `POST /api/index/refresh` 异步单飞：成功返回 202，扫描/对账中或关闭后返回 409；`GET /api/index/status` 新增 `reconciling` 供前端轮询；`StartReconcileAll` 后台执行，`ReconcileAll` 保持周期任务的同步语义。
+- Web 无障碍：文件行/多选复选框键盘可达（Enter/Space + `role`/`aria-checked` + `syncRowAria`），toast `role=status aria-live=polite`，顶栏/视图/音乐图标按钮补 `aria-label`。
+- Android `ImageActivity` 系统栏 + 挖孔 insets 补到顶栏/底栏，图片本身仍全屏。
+
+**P1（精选完成）**：
+- Web 补 `--r-md/--dur-fast/--dur-slow/--surface/--danger` 语义别名，移除 `--danger` 硬编码回退；`:root`/5 套浅色主题声明 `color-scheme`，新增 skip-link 与 `main#main`。回归 `server/ui_fonttokens_test.go`。
+- Android 七个重点布局 token 化：59 处裸 hex + 61 处裸 sp → 0；播放页保持固定黑白前景，不随主题漂移。
+
+**验证**：`gofmt`（改动文件为空）、`go vet`、`go test -count=1 ./...`、`go build` 全绿；`build-ui.ps1` 拼接字节一致（17 模块，383267 字节）；Android `processDebugResources` + `testDebugUnitTest` + `assembleDebug` 全绿。
+
+**发布**：服务端 1.9.10→**1.9.11**（exe 版本资源 syso 1.9.11.0），Android 1.8.21→**1.8.22**（versionCode 31），README/RELEASING/AGENTS/CHANGELOG/DEVELOPMENT_STATUS 同步；tag `v1.9.11` 走 `.github/workflows/release.yml` 出 exe + APK + SHA256。

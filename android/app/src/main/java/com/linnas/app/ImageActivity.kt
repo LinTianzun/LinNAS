@@ -29,7 +29,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
@@ -139,6 +141,30 @@ class ImageActivity : AppCompatActivity() {
         tvName = findViewById(R.id.tvName)
         tvIndex = findViewById(R.id.tvIndex)
         btnSave = findViewById(R.id.btnSave)
+
+        // Apply system bar + display cutout insets to the chrome bars so they aren't
+        // obscured on notched / gesture-nav devices, while keeping the image edge-to-edge.
+        val root = findViewById<View>(R.id.ivRoot)
+        val topPL = topBar.paddingLeft
+        val topPT = topBar.paddingTop
+        val topPR = topBar.paddingRight
+        val topPB = topBar.paddingBottom
+        val botPL = bottomBar.paddingLeft
+        val botPT = bottomBar.paddingTop
+        val botPR = bottomBar.paddingRight
+        val botPB = bottomBar.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val l = maxOf(bars.left, cutout.left)
+            val t = maxOf(bars.top, cutout.top)
+            val r = maxOf(bars.right, cutout.right)
+            val b = maxOf(bars.bottom, cutout.bottom)
+            topBar.setPadding(topPL + l, topPT + t, topPR + r, topPB)
+            bottomBar.setPadding(botPL + l, botPT, botPR + r, botPB + b)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<ImageButton>(R.id.btnShare).setOnClickListener { shareCurrent() }

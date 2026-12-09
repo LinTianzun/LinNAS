@@ -117,7 +117,7 @@ function renderMediaGrid() {
     const sb = document.createElement("div"); sb.className = "fsub"; sb.textContent = fmtSize(it.size) + (it.modTime ? "  ·  " + fmtTime(it.modTime) : "");
     meta.appendChild(nm); meta.appendChild(sb);
     const acts = document.createElement("div"); acts.className = "facts";
-    const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
+    const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.setAttribute("aria-label", t); b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
     const openIt = () => (kind === "audio" ? playMediaAudio(it) : openPreview(kind, it.path, it.name));
     ab("play", kind === "audio" ? "播放" : "预览", openIt);
     ab("info", "详情", () => showInfo(it.path));
@@ -361,7 +361,7 @@ function fileResultRow(it) {
   const sp = document.createElement("div"); sp.className = "spath"; sp.textContent = it.path;
   meta.appendChild(nm); meta.appendChild(sp);
   const acts = document.createElement("div"); acts.className = "facts";
-  const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
+  const ab = (ic, t, fn) => { const b = document.createElement("button"); b.className = "btn icon-btn"; b.title = t; b.setAttribute("aria-label", t); b.innerHTML = svgIcon(ic); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; acts.appendChild(b); };
   if (kind === "video" || kind === "audio" || kind === "image") ab("play", "预览", () => openPreview(kind, it.path, it.name));
   ab("folder", "打开位置", () => { openPath(it.path.replace(/\/[^/]*$/, "") || "/"); });
   row.appendChild(icon); row.appendChild(meta); row.appendChild(acts);
@@ -388,7 +388,7 @@ function dirResultRow(it) {
   meta.appendChild(nm); meta.appendChild(sp);
   const acts = document.createElement("div"); acts.className = "facts";
   const open = document.createElement("button");
-  open.className = "btn icon-btn"; open.title = "打开该文件夹";
+  open.className = "btn icon-btn"; open.title = "打开该文件夹"; open.setAttribute("aria-label", "打开该文件夹");
   open.innerHTML = svgIcon("folder");
   open.onclick = (ev) => { ev.stopPropagation(); openBookmarkDir(it); };
   acts.appendChild(open);

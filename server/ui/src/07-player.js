@@ -284,6 +284,7 @@ function browseSelectIndex(i, extend) {
   const hi = extend ? Math.max(state.selAnchor, i) : i;
   for (let k = lo; k <= hi; k++) state.selected.add(browseBaseVPath(list[k]));
   $$(".frow").forEach((r) => r.classList.toggle("selected", state.selected.has(r.dataset.vpath)));
+  syncRowAria();
   updateSelBar();
   const target = document.querySelector('.frow[data-vpath="' + browseBaseVPath(list[i]) + '"]');
   if (target) target.scrollIntoView({ block: "nearest" });
@@ -302,6 +303,7 @@ function browsePreviewSelected() {
 function rowVPathIndex(vp) { return browseVisibleList().findIndex((en) => browseBaseVPath(en) === vp); }
 function syncRowSelection() {
   $$(".frow").forEach((r) => r.classList.toggle("selected", state.selected.has(r.dataset.vpath)));
+  syncRowAria();
   updateSelBar();
 }
 function toggleSelectRow(vp) {
@@ -543,6 +545,7 @@ $("#btn-viewmode").onclick = () => {
   localStorage.setItem("linnas_mode", state.mode);
   $("#btn-viewmode").innerHTML = svgIcon(state.mode === "grid" ? "list" : "grid");
   $("#btn-viewmode").title = state.mode === "grid" ? "切换为列表" : "切换为网格";
+  $("#btn-viewmode").setAttribute("aria-label", $("#btn-viewmode").title);
   if (state.entries.length) renderEntries();
 };
 $("#in-search").oninput = (e) => { state.filter = e.target.value; renderEntries(); };
@@ -554,6 +557,7 @@ function sortDirIcon() {
   const b = $("#btn-sortdir"); if (!b) return;
   b.innerHTML = svgIcon(state.sortDir === "desc" ? "arrow-down" : "arrow-up");
   b.title = state.sortDir === "desc" ? "当前:降序(点击升序)" : "当前:升序(点击降序)";
+  b.setAttribute("aria-label", b.title);
 }
 $("#btn-sortdir").onclick = () => {
   state.sortDir = state.sortDir === "desc" ? "asc" : "desc";

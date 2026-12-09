@@ -93,6 +93,62 @@ func TestDesignColorTokensAligned(t *testing.T) {
 	}
 }
 
+// TestTokenAliasesColorSchemeAndSkipLink 守卫 P1 的三处收敛：
+// ① 旧组件用到的 --r-md/--dur-fast/--dur-slow/--surface/--danger 必须在 :root 有别名，
+//
+//	尤其 --danger 要跟随主题(--err)，不能硬编码 #e05c4b；
+//
+// ② 深色/浅色主题声明 color-scheme，原生控件和滚动条不闪白；
+// ③ 键盘用户有 skip-link 直达 <main id="main" tabindex="-1">。
+func TestTokenAliasesColorSchemeAndSkipLink(t *testing.T) {
+	css := readEmbeddedCSS(t, "style.css")
+	for alias, target := range map[string]string{
+		"--r-md":     "var(--radius)",
+		"--dur-fast": ".15s",
+		"--dur-slow": ".35s",
+		"--surface":  "var(--s1)",
+		"--danger":   "var(--err)",
+	} {
+		re := regexp.MustCompile(regexp.QuoteMeta(alias) + `\s*:\s*` + regexp.QuoteMeta(target))
+		if !re.MatchString(css) {
+			t.Errorf("style.css 缺少别名 %s: %s", alias, target)
+		}
+	}
+	if strings.Contains(css, "var(--danger, #e05c4b)") {
+		t.Error("style.css 仍有 --danger 硬编码回退，主题切换不会跟随 --err")
+	}
+	if !regexp.MustCompile(`:root\s*\{[^}]*color-scheme:\s*dark`).MatchString(css) {
+		t.Error("style.css :root 未声明 color-scheme: dark")
+	}
+	for _, light := range []string{"light", "mono", "warm", "papyrus", "minimal"} {
+		re := regexp.MustCompile(`\[data-theme="` + light + `"\]\s*\{[^}]*color-scheme:\s*light`)
+		if !re.MatchString(css) {
+			t.Errorf("主题 %s 未声明 color-scheme: light", light)
+		}
+	}
+
+	emb, err := embeddedUIFS()
+	if err != nil {
+		t.Fatalf("embeddedUIFS: %v", err)
+	}
+	f, err := emb.Open("index.html")
+	if err != nil {
+		t.Fatalf("打开内嵌 index.html: %v", err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("读取内嵌 index.html: %v", err)
+	}
+	html := string(b)
+	if !strings.Contains(html, `<a class="skip-link" href="#main">`) {
+		t.Error("index.html 缺少指向 #main 的 skip-link")
+	}
+	if !strings.Contains(html, `<main class="main" id="main" tabindex="-1">`) {
+		t.Error("index.html <main> 缺少 id=main / tabindex=-1")
+	}
+}
+
 // TestFontSizeUsesTokens 验证 font-size 已经走令牌而非散落的裸 px(UI-A1 主目标)。
 // style.css 的 body 字体简写与绝大多数 font-size 声明都应引用 var(--fs-*);
 // 允许极少数第三方/组件库注入的例外,但令牌引用必须占绝对多数。

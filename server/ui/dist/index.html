@@ -11,6 +11,8 @@
 </head>
 <body>
 
+<a class="skip-link" href="#main">跳到主内容</a>
+
 <header class="topbar">
   <button class="btn icon-btn nav-toggle" id="btn-nav" title="菜单" aria-label="打开菜单" aria-expanded="false" aria-controls="sidebar"><span data-icon="list"></span></button>
   <button id="btn-brand" class="brand" title="回到主页">
@@ -36,14 +38,14 @@
         </div>
       </div>
     </div>
-    <button class="btn icon-btn" id="btn-search" title="搜索 (Ctrl+K)"><span data-icon="search"></span></button>
+    <button class="btn icon-btn" id="btn-search" title="搜索 (Ctrl+K)" aria-label="搜索 (Ctrl+K)"><span data-icon="search"></span></button>
     <button class="btn icon-btn" id="btn-keys" title="键盘快捷键 (?)" aria-label="键盘快捷键" style="font-weight:700">?</button>
     <div class="theme-wrap" id="theme-wrap">
       <button class="btn icon-btn" id="btn-theme" title="主题" aria-label="切换主题" aria-haspopup="true" aria-expanded="false"></button>
       <div class="thememenu" id="thememenu" hidden role="menu" aria-label="主题"></div>
     </div>
     <div class="user-wrap">
-      <button class="btn icon-btn" id="btn-user" title="账号"><span data-icon="user"></span></button>
+      <button class="btn icon-btn" id="btn-user" title="账号" aria-label="账号"><span data-icon="user"></span></button>
       <div class="usermenu" id="usermenu" hidden>
         <div class="um-head"><span id="um-name">—</span><span class="um-role" id="um-role"></span></div>
         <button class="um-item" id="btn-um-pw"><span data-icon="key"></span>修改密码</button>
@@ -52,7 +54,7 @@
         <button class="um-item danger" id="btn-um-logout" hidden><span data-icon="logout"></span>退出登录</button>
       </div>
     </div>
-    <button class="btn icon-btn" id="btn-settings" title="系统设置"></button>
+    <button class="btn icon-btn" id="btn-settings" title="系统设置" aria-label="系统设置"></button>
   </div>
 </header>
 
@@ -99,7 +101,7 @@
     <div class="side-foot"><span id="ver-text">linNas</span></div>
   </aside>
 
-  <main class="main">
+  <main class="main" id="main" tabindex="-1">
 
     <!-- 总览 -->
     <section class="view" id="view-overview" hidden>
@@ -871,7 +873,7 @@
 </dialog>
 
 
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
 <!-- 首次启动初始化向导 -->
 <div class="setup-wizard" id="setup-wizard" hidden>

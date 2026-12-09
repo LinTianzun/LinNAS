@@ -52,8 +52,8 @@
             android:layout_marginTop="20dp"
             android:layout_marginEnd="16dp"
             android:text="定时关闭"
-            android:textColor="#B3FFFFFF"
-            android:textSize="14sp" />
+            android:textColor="@color/player_fg_70"
+            android:textSize="@dimen/text_14" />
 
         <LinearLayout
             android:id="@+id/sleep_seg"
@@ -74,8 +74,8 @@
                 android:background="@drawable/bg_player_seg_on"
                 android:gravity="center"
                 android:text="不开启"
-                android:textColor="#F2F2F7"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_glass"
+                android:textSize="@dimen/text_sm" />
 
             <TextView
                 android:id="@+id/seg_sleep_15"
@@ -85,8 +85,8 @@
                 android:background="@drawable/bg_player_seg"
                 android:gravity="center"
                 android:text="15:00"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_60"
+                android:textSize="@dimen/text_sm" />
 
             <TextView
                 android:id="@+id/seg_sleep_30"
@@ -96,8 +96,8 @@
                 android:background="@drawable/bg_player_seg"
                 android:gravity="center"
                 android:text="30:00"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_60"
+                android:textSize="@dimen/text_sm" />
 
             <TextView
                 android:id="@+id/seg_sleep_60"
@@ -107,8 +107,8 @@
                 android:background="@drawable/bg_player_seg"
                 android:gravity="center"
                 android:text="60:00"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_60"
+                android:textSize="@dimen/text_sm" />
 
             <TextView
                 android:id="@+id/seg_sleep_custom"
@@ -118,8 +118,8 @@
                 android:background="@drawable/bg_player_seg"
                 android:gravity="center"
                 android:text="自定义"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_60"
+                android:textSize="@dimen/text_sm" />
         </LinearLayout>
 
         <!-- 第三段:开关行(统一 56dp 高、左右 16dp 内边距、行间 8dp;与上一段隔 20dp) -->
@@ -144,7 +144,7 @@
                 android:contentDescription="自动连播"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_skip_next"
-                android:tint="#B3FFFFFF" />
+                android:tint="@color/player_fg_70" />
 
             <TextView
                 android:layout_width="0dp"
@@ -153,8 +153,8 @@
                 android:layout_weight="1"
                 android:maxLines="1"
                 android:text="自动连播"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp" />
+                android:textColor="@color/player_fg_90"
+                android:textSize="@dimen/text_14" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/sw_autonext"
@@ -183,7 +183,7 @@
                 android:contentDescription="循环播放"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_player_loop"
-                android:tint="#B3FFFFFF" />
+                android:tint="@color/player_fg_70" />
 
             <TextView
                 android:layout_width="0dp"
@@ -192,8 +192,8 @@
                 android:layout_weight="1"
                 android:maxLines="1"
                 android:text="循环播放"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp" />
+                android:textColor="@color/player_fg_90"
+                android:textSize="@dimen/text_14" />
 
             <TextView
                 android:id="@+id/seg_loop_single"
@@ -204,8 +204,8 @@
                 android:paddingEnd="6dp"
                 android:paddingBottom="6dp"
                 android:text="单集循环"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_60"
+                android:textSize="@dimen/text_sm" />
 
             <TextView
                 android:id="@+id/seg_loop_list"
@@ -217,8 +217,8 @@
                 android:paddingEnd="6dp"
                 android:paddingBottom="6dp"
                 android:text="列表循环"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="@color/player_fg_60"
+                android:textSize="@dimen/text_sm" />
 
             <TextView
                 android:id="@+id/seg_loop_none"
@@ -230,8 +230,8 @@
                 android:paddingEnd="6dp"
                 android:paddingBottom="6dp"
                 android:text="不循环"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:textColor="@color/player_fg"
+                android:textSize="@dimen/text_sm"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -256,7 +256,7 @@
                 android:contentDescription="镜像翻转"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_player_mirror"
-                android:tint="#B3FFFFFF" />
+                android:tint="@color/player_fg_70" />
 
             <TextView
                 android:layout_width="0dp"
@@ -265,8 +265,8 @@
                 android:layout_weight="1"
                 android:maxLines="1"
                 android:text="镜像翻转"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp" />
+                android:textColor="@color/player_fg_90"
+                android:textSize="@dimen/text_14" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/sw_mirror"

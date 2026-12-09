@@ -91,4 +91,18 @@
     <color name="scrim_top">#B3000000</color>
     <color name="scrim_bottom">#CC000000</color>
     <color name="scrim_none">#00000000</color>
+
+    <!-- 通用不透明白色 / 播放器与图片查看器前景遮罩（主题无关） -->
+    <color name="white">#FFFFFF</color>
+    <color name="player_fg">#FFFFFF</color>
+    <color name="player_fg_90">#E6FFFFFF</color>
+    <color name="player_fg_70">#B3FFFFFF</color>
+    <color name="player_fg_60">#99FFFFFF</color>
+    <color name="player_fg_35">#59FFFFFF</color>
+    <color name="player_fg_glass">#F2F2F7</color>
+    <color name="player_scrim_solid">#000000</color>
+    <color name="player_scrim_30">#4D000000</color>
+    <color name="image_viewer_bg">#FF000000</color>
+    <color name="image_scrim_60">#99000000</color>
+    <color name="image_scrim_40">#66000000</color>
 </resources>

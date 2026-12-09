@@ -34,7 +34,7 @@
                 android:background="@drawable/bg_badge"
                 android:padding="2dp"
                 android:src="@drawable/ic_eye_off"
-                android:tint="#FFFFFFFF"
+                android:tint="@color/white"
                 android:visibility="gone"
                 android:contentDescription="已在媒体库隐藏" />
             <ImageView
@@ -46,7 +46,7 @@
                 android:background="@drawable/bg_badge"
                 android:padding="3dp"
                 android:src="@drawable/ic_sheet_check"
-                android:tint="#FFFFFFFF"
+                android:tint="@color/white"
                 android:visibility="gone"
                 android:contentDescription="已选中" />
         </FrameLayout>

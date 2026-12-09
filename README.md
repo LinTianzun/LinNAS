@@ -6,7 +6,7 @@
 
 **局域网里的私人云盘 —— 文件存在自己的硬盘上，不租任何人的云**
 
-Windows 服务端 **1.9.10** · Android **1.8.21**（versionCode 30）
+Windows 服务端 **1.9.11** · Android **1.8.22**（versionCode 31）
 
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Media3-7F52FF?logo=kotlin&logoColor=white)
@@ -147,6 +147,6 @@ release/    构建产物（APK / 服务端 exe，已忽略）
 
 ## 当前状态
 
-- **Windows 服务端 1.9.10**：文件管理与多存储库、媒体索引（增量 + 自动对账）、流式播放与硬件转码、存储空间分析（趋势 / 磁盘健康 / 大文件 / 重复候选 / 校验巡检）、正文内容搜索与自动整理、隐私保险箱、对话空间、收集箱、异地备份、通知中心与首次启动向导、分享增强、WebDAV、WoL、Tailscale 远程访问、在线音乐播放器、Zip 打包下载与归档安全解压。
-- **Android 1.8.21（versionCode 30）**：扫码配对与局域网发现、文件/媒体/传输/设置多页、B 站式播放器与图片浏览器、统一传输中心（暂停/续传/重试）、相册自动备份、保险箱与回收站、对话空间、多套深浅主题、生物识别、应用内更新。
+- **Windows 服务端 1.9.11**：文件管理与多存储库、媒体索引（增量 + 自动对账）、流式播放与硬件转码、存储空间分析（趋势 / 磁盘健康 / 大文件 / 重复候选 / 校验巡检）、正文内容搜索与自动整理、隐私保险箱、对话空间、收集箱、异地备份、通知中心与首次启动向导、分享增强、WebDAV、WoL、Tailscale 远程访问、在线音乐播放器、Zip 打包下载与归档安全解压。
+- **Android 1.8.22（versionCode 31）**：扫码配对与局域网发现、文件/媒体/传输/设置多页、B 站式播放器与图片浏览器、统一传输中心（暂停/续传/重试）、相册自动备份、保险箱与回收站、对话空间、多套深浅主题、生物识别、应用内更新。
 - **仍未实现**：国际化（多语言）等候选项，优先级与验收标准见 [docs/ROADMAP_BACKLOG.md](docs/ROADMAP_BACKLOG.md) 与 [docs/FEATURE_ROADMAP.md](docs/FEATURE_ROADMAP.md)。

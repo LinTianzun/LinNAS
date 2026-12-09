@@ -108,6 +108,7 @@ func (s *Server) handleIndexStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleIndexRefresh POST /api/index/refresh {lib} — 立即触发一次对账(可指定单库)。
+// 全部在后台单飞执行,立即返回 202;前端用 GET /api/index/status 的 reconciling 字段轮询。
 func (s *Server) handleIndexRefresh(w http.ResponseWriter, r *http.Request) {
 	if s.index == nil {
 		writeErr(w, 503, "索引未启用")
@@ -118,9 +119,25 @@ func (s *Server) handleIndexRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(r, &req) // body 可空
 	if libID := strings.TrimSpace(req.Lib); libID != "" {
-		s.index.RescanLib(s.cfg, libID)
-	} else {
-		s.index.ReconcileAll(s.cfg)
+		// RescanLib 已是异步;检查索引未关闭以免丢失请求。
+		if !s.index.startRefresh(func() { s.index.RescanLib(s.cfg, libID) }) {
+			writeJSON(w, 409, map[string]any{"started": false, "error": "索引正在对账或已关闭"})
+			return
+		}
+	} else if !s.index.StartReconcileAll(s.cfg) {
+		writeJSON(w, 409, map[string]any{"started": false, "error": "索引正在扫描/对账或已关闭"})
+		return
 	}
-	writeJSON(w, 200, map[string]bool{"started": true})
+	writeJSON(w, 202, map[string]bool{"started": true})
+}
+
+// startRefresh 在后台单飞执行一次刷新(用于单库 RescanLib 的轻量封装)。
+func (ix *Index) startRefresh(fn func()) bool {
+	ix.mu.Lock()
+	if ix.closing {
+		ix.mu.Unlock()
+		return false
+	}
+	ix.mu.Unlock()
+	return ix.startBG(fn)
 }

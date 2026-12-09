@@ -859,6 +859,7 @@ $("#btn-shares").onclick = showShares;
   $("#btn-settings").innerHTML = svgIcon("settings");
   $("#btn-viewmode").innerHTML = svgIcon(state.mode === "grid" ? "list" : "grid");
   $("#btn-viewmode").title = state.mode === "grid" ? "切换为列表" : "切换为网格";
+  $("#btn-viewmode").setAttribute("aria-label", $("#btn-viewmode").title);
   sortDirIcon();
   const ok = await checkHealth();
   if (ok) {
