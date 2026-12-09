@@ -20,9 +20,12 @@
             android:paddingTop="12dp"
             android:paddingBottom="6dp">
 
+            <!-- 左侧品牌+名称区:固定吃掉右侧操作区之外的剩余宽度(0dp+weight),
+                 名称过长时单行省略号截断,绝不把「已连接」芯片和刷新/更多按钮挤出屏幕。 -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
@@ -36,17 +39,14 @@
 
                 <TextView
                     android:id="@+id/diskInfo"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:textColor="?attr/lTextDim"
                     android:textSize="11sp" />
             </LinearLayout>
-
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
 
             <LinearLayout
                 android:id="@+id/connChip"
