@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -134,7 +133,7 @@ func runHotspotScript(action, ssid, password string) (map[string]any, error) {
 		args = append(args, "-Password", password)
 	}
 	cmd := exec.CommandContext(ctx, "powershell.exe", args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	cmd.SysProcAttr = hiddenProcAttr()
 	out, err := cmd.Output()
 	if err != nil && len(out) == 0 {
 		return map[string]any{"ok": false, "error": err.Error()}, err
@@ -333,7 +332,7 @@ func (s *Server) handleOpenSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd := exec.Command("cmd", "/c", "start", "", uri)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	cmd.SysProcAttr = hiddenProcAttr()
 	if err := cmd.Start(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "无法打开系统设置:"+err.Error())
 		return

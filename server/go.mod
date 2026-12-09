@@ -5,9 +5,9 @@ go 1.27
 require (
 	github.com/getlantern/systray v1.2.2
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	golang.org/x/net v0.28.0
-	golang.org/x/sys v0.23.0
-	golang.org/x/text v0.19.0
+	golang.org/x/net v0.56.0
+	golang.org/x/sys v0.46.0
+	golang.org/x/text v0.38.0
 	modernc.org/sqlite v1.29.10
 )
 

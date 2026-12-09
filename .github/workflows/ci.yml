@@ -81,6 +81,13 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: "platforms;android-34 build-tools;34.0.0 emulator system-images;android-34;google_apis;x86_64"
+      # GitHub 托管 runner 默认不给 /dev/kvm 访问权限,不加这步模拟器会因
+      # "Software CPU emulation (-accel off) is not supported" 直接失败。
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
