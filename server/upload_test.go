@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -222,6 +223,39 @@ func TestUploadResumesPartialFileAndCompletes(t *testing.T) {
 	}
 	if string(data) != "abcde" {
 		t.Fatalf("completed data = %q, want %q", data, "abcde")
+	}
+}
+
+func TestUploadAbortRemovesPartialFileAndSession(t *testing.T) {
+	s := newUploadTestServer(t)
+	sess, _, err := startTestUpload(s, "abort.bin", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunkReq := httptest.NewRequest(http.MethodPost,
+		fmt.Sprintf("/api/upload/chunk?id=%s&offset=0", sess.ID), bytes.NewReader([]byte("ab")))
+	chunkRec := httptest.NewRecorder()
+	s.handleUploadChunk(chunkRec, chunkReq)
+	if chunkRec.Code != http.StatusOK {
+		t.Fatalf("chunk status = %d; body: %s", chunkRec.Code, chunkRec.Body.String())
+	}
+	partPath := sess.DestAbs + ".part"
+	if _, err := os.Stat(partPath); err != nil {
+		t.Fatalf("expected .part file: %v", err)
+	}
+
+	body, _ := json.Marshal(map[string]string{"uploadId": sess.ID})
+	req := httptest.NewRequest(http.MethodPost, "/api/upload/abort", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	s.handleUploadAbort(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("abort status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(partPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf(".part still exists after abort: %v", err)
+	}
+	if _, ok := s.uploads.get(sess.ID); ok {
+		t.Error("upload session still present after abort")
 	}
 }
 
