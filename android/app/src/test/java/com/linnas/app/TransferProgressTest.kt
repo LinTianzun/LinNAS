@@ -202,6 +202,27 @@ class TransferProgressTest {
     }
 
     @Test
+    fun pausedRecordStaysActiveAndShowsPercent() {
+        val rec = VaultTransferRecord(
+            id = "p1", name = "a.mp4", size = 2048, done = 512,
+            state = VaultTransferState.PAUSED, direction = VaultTransferDirection.DOWNLOAD,
+        )
+        assertTrue(rec.active)
+        assertEquals(25, rec.percent)
+        assertEquals("已暂停 25%", rec.stateText())
+    }
+
+    @Test
+    fun clearFinishedDropsCancelledRecords() {
+        val r = VaultTransferRecords()
+        r.add("cancelled", "a.mp4", 2048, VaultTransferDirection.DOWNLOAD)
+        r.cancel("cancelled")
+        r.clearFinished()
+        assertTrue(r.list().isEmpty())
+        assertFalse(r.hasActive())
+    }
+
+    @Test
     fun hasActiveTracksRunningRecords() {
         val r = VaultTransferRecords()
         r.add("id1", "a.mp4", 2048, VaultTransferDirection.UPLOAD)
