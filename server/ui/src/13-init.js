@@ -118,6 +118,50 @@ $("#btn-login-ok").onclick = () => {
 $("#btn-login-cancel").onclick = () => { settleLogin(null); $("#dlg-login").close(); };
 $("#dlg-login").addEventListener("cancel", (e) => { e.preventDefault(); settleLogin(null); $("#dlg-login").close(); });
 
+/* ---------- 自助注册(需管理员批准) ---------- */
+function openRegisterDialog() {
+  $("#in-reg-user").value = ""; $("#in-reg-pw").value = ""; $("#in-reg-pw2").value = "";
+  $("#dlg-login").close();
+  $("#dlg-register").showModal();
+  setTimeout(() => $("#in-reg-user").focus(), 30);
+}
+function backToLogin() {
+  $("#dlg-register").close();
+  $("#in-login-user").value = $("#in-reg-user").value.trim();
+  $("#in-login-pw").value = "";
+  $("#dlg-login").showModal();
+  setTimeout(() => $("#in-login-pw").focus(), 30);
+}
+$("#btn-goto-register").onclick = openRegisterDialog;
+$("#btn-reg-cancel").onclick = backToLogin;
+$("#dlg-register").addEventListener("cancel", (e) => { e.preventDefault(); backToLogin(); });
+async function doRegister() {
+  const u = $("#in-reg-user").value.trim();
+  const p = $("#in-reg-pw").value;
+  const p2 = $("#in-reg-pw2").value;
+  if (u.length < 2 || u.length > 32) { toast("用户名长度需为 2-32 个字符"); return; }
+  if (/\s/.test(u)) { toast("用户名不能包含空格"); return; }
+  if (p.length < 4) { toast("密码至少 4 位"); return; }
+  if (p !== p2) { toast("两次输入的密码不一致"); return; }
+  const btn = $("#btn-reg-ok");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/register", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: u, password: p }),
+    }).catch(() => null);
+    if (!r) { toast("无法连接服务器"); return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || "注册失败"); return; }
+    toast(d.message || "注册成功,请等待管理员审批");
+    backToLogin();
+  } finally { btn.disabled = false; }
+}
+$("#btn-reg-ok").onclick = doRegister;
+$("#dlg-register").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); doRegister(); }
+});
+
 async function doLogin(creds) {
   const r = await fetch("/api/auth/login", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -298,25 +342,41 @@ async function loadUsers() {
     const nm = document.createElement("span"); nm.className = "uname"; nm.textContent = u.username;
     const rl = document.createElement("span"); rl.className = "urole" + (u.role === "admin" ? " admin" : ""); rl.textContent = roleTxt[u.role] || u.role;
     row.appendChild(nm); row.appendChild(rl);
-    const sel = document.createElement("select");
-    for (const [v, l] of Object.entries(roleTxt)) {
-      const o = document.createElement("option"); o.value = v; o.textContent = l;
-      if (u.role === v) o.selected = true;
-      sel.appendChild(o);
+    if (u.status === "pending") {
+      // 自助注册待审批:醒目徽标 + 批准动作;尚未批准前不给改角色/改密码,只留删除。
+      const bd = document.createElement("span"); bd.className = "urole pending"; bd.textContent = "待审批";
+      row.appendChild(bd);
+      const ap = document.createElement("button"); ap.className = "btn small primary"; ap.textContent = "批准";
+      ap.onclick = async () => {
+        ap.disabled = true;
+        try {
+          await api("/api/users/update", { method: "POST", body: { id: u.id, status: "" } });
+          toast("已批准「" + u.username + "」,该账号现在可以登录");
+          loadUsers();
+        } catch (e) { toast("失败: " + e.message); ap.disabled = false; }
+      };
+      row.appendChild(ap);
+    } else {
+      const sel = document.createElement("select");
+      for (const [v, l] of Object.entries(roleTxt)) {
+        const o = document.createElement("option"); o.value = v; o.textContent = l;
+        if (u.role === v) o.selected = true;
+        sel.appendChild(o);
+      }
+      sel.onchange = async () => {
+        try { await api("/api/users/update", { method: "POST", body: { id: u.id, role: sel.value } }); toast("角色已更新"); }
+        catch (e) { toast("失败: " + e.message); }
+      };
+      row.appendChild(sel);
+      const pwBtn = document.createElement("button"); pwBtn.className = "btn small"; pwBtn.textContent = "改密码";
+      pwBtn.onclick = async () => {
+        const np = await askVaultPw({ title: "为 " + u.username + " 设置新密码", hint: "至少 4 位。", withConfirm: true });
+        if (!np) return;
+        try { await api("/api/users/update", { method: "POST", body: { id: u.id, password: np.password } }); toast("密码已更新"); }
+        catch (e) { toast("失败: " + e.message); }
+      };
+      row.appendChild(pwBtn);
     }
-    sel.onchange = async () => {
-      try { await api("/api/users/update", { method: "POST", body: { id: u.id, role: sel.value } }); toast("角色已更新"); }
-      catch (e) { toast("失败: " + e.message); }
-    };
-    row.appendChild(sel);
-    const pwBtn = document.createElement("button"); pwBtn.className = "btn small"; pwBtn.textContent = "改密码";
-    pwBtn.onclick = async () => {
-      const np = await askVaultPw({ title: "为 " + u.username + " 设置新密码", hint: "至少 4 位。", withConfirm: true });
-      if (!np) return;
-      try { await api("/api/users/update", { method: "POST", body: { id: u.id, password: np.password } }); toast("密码已更新"); }
-      catch (e) { toast("失败: " + e.message); }
-    };
-    row.appendChild(pwBtn);
     const delBtn = document.createElement("button"); delBtn.className = "btn small del"; delBtn.textContent = "删除";
     delBtn.onclick = async () => {
       const ok = await askConfirm("删除用户", `删除用户「${u.username}」?该用户的登录会立即失效。`, "删除");
@@ -404,7 +464,7 @@ function ensureAuditChrome() {
 // + 常见动作名聚合,避免为了下拉单独发一次全量请求。
 // knownActions 跨页累积,否则翻页后下拉里的选项会跟着当前页变化,选中的动作会"消失"。
 const auditKnownActions = new Set([
-  "登录", "登出", "存储库", "编辑存储库", "新建文件夹", "改名", "删除", "移动", "复制",
+  "登录", "登出", "注册", "登录拒绝", "存储库", "编辑存储库", "新建文件夹", "改名", "删除", "移动", "复制",
   "上传", "取消上传", "分享", "回收站", "保险箱", "用户管理", "吊销会话", "修改设置",
   "重建索引", "维护清理", "网络唤醒", "清空设备",
 ]);

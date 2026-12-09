@@ -144,6 +144,7 @@ internal fun MainActivity.setupSettings() {
     findViewById<View>(R.id.btnUsers).setOnClickListener {
         startActivity(Intent(this, UserAdminActivity::class.java))
     }
+    findViewById<View>(R.id.btnChangePw).setOnClickListener { showChangeMyPassword() }
     findViewById<View>(R.id.btnWol).setOnClickListener {
         startActivity(Intent(this, WolActivity::class.java))
     }
@@ -198,6 +199,34 @@ internal fun MainActivity.showTokenDialog() {
     sheet.primary("保存") { doSaveToken(sheet) }
     sheet.onEnter { doSaveToken(sheet) }
     sheet.show()
+}
+
+/** 修改当前登录账号的密码(POST /api/users/password,需验证原密码)。 */
+internal fun MainActivity.showChangeMyPassword() {
+    val sheet = Sheet(this, "修改我的密码", "至少 4 位;需先验证原密码")
+    sheet.input("原密码", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    sheet.input("新密码", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    sheet.input("确认新密码", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    sheet.primary("保存") { doChangeMyPassword(sheet) }
+    sheet.onEnter { doChangeMyPassword(sheet) }
+    sheet.show()
+}
+
+internal fun MainActivity.doChangeMyPassword(sheet: Sheet) {
+    val old = sheet.value(0)
+    val nw = sheet.value(1)
+    val nw2 = sheet.value(2)
+    if (old.isEmpty()) { sheet.inputView(0)?.error = "请输入原密码"; return }
+    if (nw.length < 4) { sheet.inputView(1)?.error = "新密码至少 4 位"; return }
+    if (nw != nw2) { sheet.inputView(2)?.error = "两次输入不一致"; return }
+    if (nw == old) { sheet.inputView(1)?.error = "新密码不能与原密码相同"; return }
+    lifecycleScope.launch {
+        try {
+            withContext(Dispatchers.IO) { client.changeMyPassword(old, nw) }
+            sheet.dismiss()
+            toast("密码已更新,下次登录使用新密码")
+        } catch (e: Exception) { toast("失败: ${e.message}") }
+    }
 }
 
 internal fun MainActivity.doSaveToken(sheet: Sheet) {
@@ -429,9 +458,12 @@ internal fun MainActivity.bindSettings() {
     findViewById<View>(R.id.btnUsers).visibility = adminVisible
     findViewById<View>(R.id.btnMaintenance).visibility = adminVisible
     findViewById<View>(R.id.btnLibAdmin).visibility = adminVisible
+    // 修改我的密码:多用户会话改自己的密码(口令模式无账号,隐藏)
+    findViewById<View>(R.id.btnChangePw).visibility = if (loggedIn) View.VISIBLE else View.GONE
     // 高级分组:权限导致高级项全部不可见时,整组标题一并隐藏;否则保持可用
+    // (btnUsers 已提升到账号区,不再参与本组可见性判定)
     val advIds = intArrayOf(
-        R.id.btnAudit, R.id.btnSessions, R.id.btnUsers, R.id.btnWol,
+        R.id.btnAudit, R.id.btnSessions, R.id.btnWol,
         R.id.btnMaintenance, R.id.btnLibAdmin, R.id.btnAddLib
     )
     val anyAdvanced = advIds.any { findViewById<View>(it).visibility == View.VISIBLE }

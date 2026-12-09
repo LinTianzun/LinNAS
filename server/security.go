@@ -34,6 +34,9 @@ type User struct {
 	Role      string `json:"role"` // admin | user | viewer
 	CreatedAt int64  `json:"createdAt"`
 	Disabled  bool   `json:"disabled"`
+	// Status 是注册审批状态:"" = 已批准(历史用户无此字段,读出为空,兼容);
+	// "pending" = 自助注册后等待管理员批准,批准前禁止登录。
+	Status string `json:"status,omitempty"`
 }
 
 type usersDoc struct {
@@ -102,6 +105,10 @@ type LockoutError struct {
 func (e *LockoutError) Error() string {
 	return fmt.Sprintf("尝试次数过多,请在 %d 秒后重试", e.RetryAfter)
 }
+
+// errPendingLogin 表示凭据正确但账号处于待审批状态(自助注册未获批准)。
+// 单独的哨兵错误让 HTTP 层能回 403 而不是 401,前端据此显示明确文案。
+var errPendingLogin = fmt.Errorf("账号待管理员审批")
 
 type authStore struct {
 	mu          sync.Mutex
@@ -312,6 +319,22 @@ func (a *authStore) SetRole(id, role string) error {
 	return a.saveLocked()
 }
 
+// SetStatus 设置注册审批状态(""=批准 | "pending"=待审批)。
+// 管理员在用户管理里「批准」时把 pending 置回 ""。
+func (a *authStore) SetStatus(id, status string) error {
+	if status != "" && status != "pending" {
+		return fmt.Errorf("状态无效")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u := a.findByID(id)
+	if u == nil {
+		return fmt.Errorf("用户不存在")
+	}
+	u.Status = status
+	return a.saveLocked()
+}
+
 func (a *authStore) DeleteUser(id string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -357,6 +380,7 @@ func (a *authStore) List() []map[string]any {
 		out = append(out, map[string]any{
 			"id": u.ID, "username": u.Username, "role": u.Role,
 			"createdAt": u.CreatedAt, "disabled": u.Disabled,
+			"status": u.Status,
 		})
 	}
 	return out
@@ -377,6 +401,10 @@ func (a *authStore) Login(username, pw, ip string) (*Session, error) {
 			return nil, &LockoutError{RetryAfter: int(time.Until(st.lockUntil).Seconds()) + 1}
 		}
 		return nil, fmt.Errorf("用户名或密码错误")
+	}
+	// 凭据正确但账号待审批:拒绝建会话,且不计入登录失败(密码是对的)。
+	if u := a.findByID(s.UserID); u != nil && u.Status == "pending" {
+		return nil, errPendingLogin
 	}
 	delete(a.fails, key)
 	s.Token = randHex(24)
@@ -401,6 +429,10 @@ func (a *authStore) Authenticate(username, pw, ip string) (*Session, bool) {
 	s, ok := a.authenticateLocked(username, pw)
 	if !ok {
 		a.noteFailLocked(key)
+		return nil, false
+	}
+	// 待审批账号连 WebDAV 也一并拒绝(凭据正确但未获批准)。
+	if u := a.findByID(s.UserID); u != nil && u.Status == "pending" {
 		return nil, false
 	}
 	delete(a.fails, key)

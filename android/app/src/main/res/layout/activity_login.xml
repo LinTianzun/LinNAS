@@ -262,6 +262,18 @@
                     android:textColor="?attr/lDanger"
                     android:textSize="12sp"
                     android:visibility="gone" />
+
+                <!-- 注册新账号(自助注册,需管理员批准) -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRegister"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:minHeight="0dp"
+                    android:text="注册新账号(需管理员批准)"
+                    android:textColor="?attr/lTextDim"
+                    android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

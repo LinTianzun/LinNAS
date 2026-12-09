@@ -885,6 +885,19 @@ class LinNasClient {
         return resp
     }
 
+    /**
+     * POST /api/register 自助注册(多用户模式)。
+     * 成功后账号为「待审批」,管理员在用户管理里批准前不能登录;返回服务端 message。
+     * 失败(口令模式未开放/参数错/待审批已满)抛 ApiException,含服务端 error 文案。
+     */
+    fun register(username: String, password: String): String {
+        val text = post(
+            "/api/register",
+            JSONObject().put("username", username).put("password", password).toString()
+        )
+        return JSONObject(text).optString("message", "注册成功,请等待管理员审批后再登录")
+    }
+
     /** GET /api/auth/me → MeResp(未登录时 username 为空)。 */
     fun authMe(): MeResp {
         val o = JSONObject(get("/api/auth/me"))

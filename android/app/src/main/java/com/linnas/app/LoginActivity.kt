@@ -141,6 +141,11 @@ class LoginActivity : AppCompatActivity() {
             setResult(RESULT_CANCELED)
             finish()
         }
+
+        // 自助注册(任务③):进注册页;成功后账号待管理员批准才能登录。
+        findViewById<MaterialButton>(R.id.btnRegister).setOnClickListener {
+            startActivity(Intent(this, RegisterActivity::class.java))
+        }
     }
 
     /**

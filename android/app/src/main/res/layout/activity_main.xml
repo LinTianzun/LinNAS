@@ -922,49 +922,100 @@
                         android:layout_height="wrap_content">
 
                         <LinearLayout
-                            style="@style/RowItem"
-                            android:clickable="false"
-                            android:focusable="false">
-
-                            <ImageView
-                                style="@style/RowIcon"
-                                android:contentDescription="账号"
-                                android:src="@drawable/ic_user" />
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical">
 
                             <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
+                                style="@style/RowItem"
+                                android:clickable="false"
+                                android:focusable="false">
 
-                                <TextView
-                                    style="@style/TextItem"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="登录状态" />
+                                <ImageView
+                                    style="@style/RowIcon"
+                                    android:contentDescription="账号"
+                                    android:src="@drawable/ic_user" />
 
-                                <TextView
-                                    android:id="@+id/setLoginUser"
-                                    style="@style/TextMeta"
-                                    android:layout_width="match_parent"
+                                <LinearLayout
+                                    android:layout_width="0dp"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:text="未登录(口令访问)" />
+                                    android:layout_marginStart="14dp"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        style="@style/TextItem"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="登录状态" />
+
+                                    <TextView
+                                        android:id="@+id/setLoginUser"
+                                        style="@style/TextMeta"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="未登录(口令访问)" />
+                                </LinearLayout>
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnLogin"
+                                    style="@style/ChipButton"
+                                    android:text="登录"
+                                    android:textColor="?attr/lPrimary" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnLogout"
+                                    style="@style/ChipButton"
+                                    android:text="退出"
+                                    android:textColor="?attr/lTextDim"
+                                    android:visibility="gone" />
                             </LinearLayout>
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnLogin"
-                                style="@style/ChipButton"
-                                android:text="登录"
-                                android:textColor="?attr/lPrimary" />
+                            <View style="@style/RowDivider" />
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnLogout"
-                                style="@style/ChipButton"
-                                android:text="退出"
-                                android:textColor="?attr/lTextDim"
-                                android:visibility="gone" />
+                            <!-- 用户管理:从「高级管理」折叠组提升到账号区,常显可发现(仅管理员) -->
+                            <LinearLayout
+                                android:id="@+id/btnUsers"
+                                style="@style/RowItem">
+
+                                <ImageView
+                                    style="@style/RowIcon"
+                                    android:contentDescription="用户"
+                                    android:src="@drawable/ic_users" />
+
+                                <TextView
+                                    style="@style/RowTitle"
+                                    android:text="用户管理" />
+
+                                <ImageView
+                                    style="@style/RowChevron"
+                                    android:contentDescription="进入"
+                                    android:src="@drawable/ic_chevron" />
+                            </LinearLayout>
+
+                            <View style="@style/RowDivider" />
+
+                            <!-- 修改自己的登录密码(多用户会话;口令模式隐藏) -->
+                            <LinearLayout
+                                android:id="@+id/btnChangePw"
+                                style="@style/RowItem"
+                                android:visibility="gone">
+
+                                <ImageView
+                                    style="@style/RowIcon"
+                                    android:contentDescription="密码"
+                                    android:src="@drawable/ic_key" />
+
+                                <TextView
+                                    style="@style/RowTitle"
+                                    android:text="修改我的密码" />
+
+                                <ImageView
+                                    style="@style/RowChevron"
+                                    android:contentDescription="进入"
+                                    android:src="@drawable/ic_chevron" />
+                            </LinearLayout>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -1315,27 +1366,6 @@
                                     <TextView
                                         style="@style/RowTitle"
                                         android:text="会话管理" />
-
-                                    <ImageView
-                                        style="@style/RowChevron"
-                                        android:contentDescription="进入"
-                                        android:src="@drawable/ic_chevron" />
-                                </LinearLayout>
-
-                                <View style="@style/RowDivider" />
-
-                                <LinearLayout
-                                    android:id="@+id/btnUsers"
-                                    style="@style/RowItem">
-
-                                    <ImageView
-                                        style="@style/RowIcon"
-                                        android:contentDescription="用户"
-                                        android:src="@drawable/ic_users" />
-
-                                    <TextView
-                                        style="@style/RowTitle"
-                                        android:text="用户管理" />
 
                                     <ImageView
                                         style="@style/RowChevron"

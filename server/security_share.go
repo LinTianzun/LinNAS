@@ -247,6 +247,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusTooManyRequests
 			action = "登录锁定"
 			w.Header().Set("Retry-After", strconv.Itoa(le.RetryAfter))
+		} else if err == errPendingLogin {
+			// 凭据正确但未获管理员批准:403 让前端显示「待审批」而非「密码错误」。
+			status = http.StatusForbidden
+			action = "登录拒绝"
 		}
 		s.audit.Add(AuditEntry{Time: time.Now().Unix(), User: strings.TrimSpace(req.Username), IP: clientIP(r), Action: action, Method: "POST", Path: "/api/auth/login", Status: status})
 		writeErr(w, status, err.Error())
@@ -308,6 +312,63 @@ func (s *Server) handleUsersList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.auth.List())
 }
 
+// handleRegister POST /api/register 自助注册(多用户模式,NoAuth)。
+// 创建 role=user、status=pending 的账号;管理员在用户管理里批准后才能登录。
+// 口令访问模式(0 个用户)不开放注册,防止陌生人在局域网里给自己开账号。
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.MultiUser() {
+		writeErr(w, 403, "当前为口令访问模式,未开放注册")
+		return
+	}
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, 400, "请求格式错误")
+		return
+	}
+	name := strings.TrimSpace(req.Username)
+	if n := len([]rune(name)); n < 2 || n > 32 {
+		writeErr(w, 400, "用户名长度需为 2-32 个字符")
+		return
+	}
+	if strings.ContainsAny(name, " \t\n\r") {
+		writeErr(w, 400, "用户名不能包含空白字符")
+		return
+	}
+	if len(req.Password) < 4 {
+		writeErr(w, 400, "密码至少 4 位")
+		return
+	}
+	// 防刷:待审批账号堆积说明管理员没在处理,先关闸,批准/删除后自动恢复。
+	pending := 0
+	for _, u := range s.auth.List() {
+		if st, _ := u["status"].(string); st == "pending" {
+			pending++
+		}
+	}
+	if pending >= 5 {
+		writeErr(w, 429, "待审批账号已满,请先联系管理员处理")
+		return
+	}
+	u, err := s.auth.CreateUser(name, req.Password, "user")
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.auth.SetStatus(u.ID, "pending"); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.audit.Add(AuditEntry{Time: time.Now().Unix(), User: name, IP: clientIP(r), Action: "注册", Method: "POST", Path: "/api/register", Status: 200})
+	writeJSON(w, 200, map[string]any{
+		"ok":      true,
+		"pending": true,
+		"message": "注册成功,请等待管理员审批后再登录",
+	})
+}
+
 func (s *Server) handleUsersCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
@@ -337,9 +398,10 @@ func (s *Server) handleUsersDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUsersUpdate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ID       string `json:"id"`
-		Password string `json:"password"`
-		Role     string `json:"role"`
+		ID       string  `json:"id"`
+		Password string  `json:"password"`
+		Role     string  `json:"role"`
+		Status   *string `json:"status"` // nil=不改;""=批准;pending=退回待审批
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, 400, "请求格式错误")
@@ -353,6 +415,12 @@ func (s *Server) handleUsersUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Role != "" {
 		if err := s.auth.SetRole(req.ID, req.Role); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
+	if req.Status != nil {
+		if err := s.auth.SetStatus(req.ID, *req.Status); err != nil {
 			writeErr(w, 400, err.Error())
 			return
 		}

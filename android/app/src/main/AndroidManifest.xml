@@ -86,6 +86,11 @@
             android:name=".LoginActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- 自助注册(需管理员批准后才能登录) -->
+        <activity
+            android:name=".RegisterActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- P2 操作日志(仅管理员可见) -->
         <activity
             android:name=".AuditActivity"

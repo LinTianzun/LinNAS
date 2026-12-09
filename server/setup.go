@@ -86,6 +86,9 @@ type setupCompleteReq struct {
 	AdminPassword string `json:"adminPassword"`
 	// SetPassword indicates the user explicitly chose a password in the wizard.
 	SetPassword bool `json:"setPassword"`
+	// Username is the admin account name chosen in the wizard.
+	// Optional: empty falls back to the historical default "admin".
+	Username string `json:"username"`
 }
 
 // handleSetupComplete POST /api/setup/complete
@@ -136,15 +139,21 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Create the default admin account.
-	// If the user chose a password, use it; otherwise generate a strong one
-	// and return it once so the UI can show it and prompt a change.
+	// The wizard lets the user pick both the username and the password.
+	// If no password was chosen, generate a strong one and return it once so
+	// the UI can show it and prompt a change.
+	adminUser := strings.TrimSpace(req.Username)
+	if adminUser == "" {
+		adminUser = "admin"
+	}
 	pw := req.AdminPassword
 	generated := false
 	if strings.TrimSpace(pw) == "" {
 		pw = randomPassword(12)
 		generated = true
 	}
-	if _, err := s.auth.CreateUser("admin", pw, "admin"); err != nil {
+	u, err := s.auth.CreateUser(adminUser, pw, "admin")
+	if err != nil {
 		writeErr(w, 400, "创建管理员账号失败: "+err.Error())
 		return
 	}
@@ -168,7 +177,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, 200, map[string]any{
 		"ok":        true,
-		"username":  "admin",
+		"username":  u.Username,
 		"generated": generated,
 		"password":  pw, // only meaningful when generated==true; empty otherwise
 		"libraries": added,

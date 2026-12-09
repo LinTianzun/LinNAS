@@ -152,6 +152,7 @@ function renderSidebar() {
   $("#btn-audit").classList.toggle("active", state.view === "audit");
   $("#btn-shares").classList.toggle("active", state.view === "shares");
   $("#btn-inbox").classList.toggle("active", state.view === "inbox");
+  $("#btn-space").classList.toggle("active", state.view === "space");
   $("#btn-remote").classList.toggle("active", state.view === "remote");
   $("#btn-pair").classList.toggle("active", state.view === "pair");
   // v1.4.0:按角色显示管理入口
@@ -160,6 +161,8 @@ function renderSidebar() {
   $("#btn-audit").hidden = !isAdm;
   $("#btn-shares").hidden = !(isAdm || (logged && canWrite()));
   $("#btn-inbox").hidden = !(isAdm || (logged && canWrite()));
+  // 对话空间:任意已登录角色可用(roleAny);单用户模式 isAdm 恒 true
+  $("#btn-space").hidden = !(isAdm || logged);
 }
 
 /* 存储库操作卡片：供「存储库」页与「存储空间」页共用的渲染器 */
@@ -244,10 +247,14 @@ function emptyState(icon, title, hint, withAdd) {
 }
 
 /* ============================================================ 视图切换 */
-const VIEWS = ["view-overview", "view-home", "view-browse", "view-vault", "view-media", "view-music", "view-search", "view-devices", "view-trash", "view-storage", "view-audit", "view-shares", "view-remote", "view-pair"];
+// view-inbox 原先缺失:showView 对不在列表的目标无兜底,点「收集箱」会隐藏全部视图
+// 却从不取消 view-inbox 的 hidden → 页面全空(修复)。view-space 为对话空间。
+const VIEWS = ["view-overview", "view-home", "view-browse", "view-vault", "view-media", "view-music", "view-search", "view-devices", "view-trash", "view-storage", "view-audit", "view-shares", "view-inbox", "view-space", "view-remote", "view-pair"];
 function showView(target) {
   VIEWS.forEach((v) => { const el = document.getElementById(v); if (el) el.hidden = v !== target; });
   if (typeof updateMiniPlayer === "function") updateMiniPlayer();
+  // 对话空间:进入视图打开 SSE,离开视图转未读轮询(15-space.js)
+  if (typeof spaceViewChanged === "function") spaceViewChanged(target);
 }
 function showHome() { state.view = "home"; showView("view-home"); renderSidebar(); renderHome(); }
 function showBrowse() { state.view = "browse"; showView("view-browse"); renderSidebar(); }
@@ -266,6 +273,8 @@ function showTrash() { state.view = "trash"; showView("view-trash"); renderSideb
 /* ============================================================ 窄屏侧栏抽屉
    手机/平板竖屏(<900px)侧栏默认藏在左侧,由顶栏汉堡按钮滑出;宽屏仍常驻。 */
 const NAV_MOBILE_MAX = 899;
+function showSpace() { state.view = "space"; showView("view-space"); renderSidebar(); spaceOpen(); }
+
 let navMaskTimer = 0;
 function navIsMobile() { return window.innerWidth <= NAV_MOBILE_MAX; }
 function navSetOpen(open) {

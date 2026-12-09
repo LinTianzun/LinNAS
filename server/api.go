@@ -281,6 +281,7 @@ func (s *Server) withToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if p == "/api/health" || p == "/api/auth/status" || p == "/api/auth/login" ||
+			p == "/api/register" ||
 			p == "/api/setup/status" || p == "/api/setup/complete" {
 			next.ServeHTTP(w, r)
 			return

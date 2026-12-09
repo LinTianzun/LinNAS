@@ -66,6 +66,7 @@
   }
 
   async function completeSetup() {
+    const user = ($("#setup-admin-user").value || "").trim() || "admin";
     const pw = $("#setup-admin-pw").value.trim();
     const pw2 = $("#setup-admin-pw2").value.trim();
     if (pw && pw !== pw2) { toast("两次输入的密码不一致"); return; }
@@ -80,6 +81,7 @@
           libraries: libs.map((l) => ({ path: l.path, name: l.name })),
           adminPassword: pw,
           setPassword: !!pw,
+          username: user,
         }),
       });
       const d = await r.json().catch(() => ({}));

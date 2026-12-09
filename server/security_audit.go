@@ -142,6 +142,7 @@ func (l *auditLog) Count(q, action string) int {
 }
 
 var auditActions = []struct{ prefix, action string }{
+	{"/api/register", "用户注册"},
 	{"/api/users", "用户管理"},
 	{"/api/auth/revoke", "吊销会话"},
 	{"/api/maintenance/cleanup", "维护清理"},
@@ -192,7 +193,9 @@ func shouldAudit(r *http.Request) bool {
 		return false
 	}
 	p := r.URL.Path
-	if p == "/api/upload/chunk" || p == "/api/upload/status" || p == "/api/auth/status" || p == "/api/auth/login" {
+	// /api/register 由 handler 自己记一条带用户名的「注册」,避免双条目。
+	if p == "/api/upload/chunk" || p == "/api/upload/status" || p == "/api/auth/status" ||
+		p == "/api/auth/login" || p == "/api/register" {
 		return false
 	}
 	// 保险箱传输类路径走专属记录,不进普通日志(预览也不算,见 vault.go)。
