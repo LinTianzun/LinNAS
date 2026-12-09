@@ -22,6 +22,11 @@ import (
 type Index struct {
 	db *sql.DB
 
+	// bg 跟踪 UpdatePaths 等后台增量索引协程。Close 会等待它们退出,
+	// 避免测试/关停时临时目录先被清理、或 sqlite 连接被提前关闭
+	// (症状: t.TempDir RemoveAll "directory not empty" / "sql: database is closed")。
+	bg sync.WaitGroup
+
 	mu          sync.Mutex
 	scanning    bool
 	reconciling bool
@@ -248,7 +253,10 @@ func (ix *Index) lastScanText() string {
 	return time.Since(ix.lastScan).Round(time.Minute).String() + "前"
 }
 
-func (ix *Index) Close() error { return ix.db.Close() }
+func (ix *Index) Close() error {
+	ix.bg.Wait()
+	return ix.db.Close()
+}
 
 // Maintain 执行 SQLite 轻量维护:截断 WAL、刷新查询计划统计(housekeeping 周期调用)。
 func (ix *Index) Maintain() {
@@ -662,7 +670,9 @@ func (ix *Index) UpdatePaths(cfg *Config, changes ...IndexChange) {
 	for i := range cfgSnapshot.Libraries {
 		cfgSnapshot.Libraries[i].Exclude = append([]string(nil), cfgSnapshot.Libraries[i].Exclude...)
 	}
+	ix.bg.Add(1)
 	go func() {
+		defer ix.bg.Done()
 		vaultDir := vaultDirForConfig(&cfgSnapshot)
 		for _, ch := range changes {
 			if ch.Remove != "" {

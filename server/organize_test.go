@@ -17,12 +17,14 @@ import (
 func newOrganizeTestEnv(t *testing.T) (*Server, *Index, *Config, string) {
 	t.Helper()
 	dataDir := t.TempDir()
+	// 两个 TempDir 先注册清理,ix.Close 后注册 → LIFO 下 Close 先执行;
+	// Close 会等 UpdatePaths 后台协程结束,再删目录,消除清理竞态。
+	root := t.TempDir()
 	ix, err := OpenIndex(dataDir)
 	if err != nil {
 		t.Fatalf("打开索引失败: %v", err)
 	}
 	t.Cleanup(func() { _ = ix.Close() })
-	root := t.TempDir()
 	cfg := &Config{
 		DataDir:   dataDir,
 		Libraries: []Library{{ID: "lib1", Name: "测试库", Path: root, Enabled: true}},

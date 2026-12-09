@@ -27,6 +27,8 @@
 
 ## 最近改动
 
+- 2026-12-09 **修复 CI flake**：`TestOrganizeUndoHandlerGuards` 偶发 `t.TempDir RemoveAll cleanup: directory not empty`——`Index.UpdatePaths` 后台协程在测试清理时仍在写库/碰目录（`Close` 未等待）。给 `Index` 加 `bg sync.WaitGroup`，`UpdatePaths` 后台协程 Add/Done，`Close()` 先 `bg.Wait()` 再关库；测试环境把 `root := t.TempDir()` 移到 `t.Cleanup(ix.Close)` 之前注册（LIFO 下 Close 先执行、目录后删）。`go test -count=8 -run TestOrganizeUndoHandlerGuards` 全过、全量 vet/test 绿。纯测试/关停顺序改动，不影响已发布 1.9.10 二进制。
+- 2026-12-09 **「后续可做」清单核实**：用户按旧记忆建议列出的 P0/P1/P2 六项性能与传输优化**此前已全部落地并有 CHANGELOG 条目**——静态资源 gzip/ETag 缓存 + 上传 256KiB 缓冲池（1.9.5）、上传分块 16MiB 双端跟随 + 硬件编码器 NVENC/QSV/AMF 探测回退（1.9.6）、Zip Store 并行预读 + `ioConcurrency` 可配（1.9.7）、转码 512KiB 缓冲池（1.9.8）。本轮逐项核对代码与定向单测（`TestUIHandler*`/`TestUploadCopyChunkFromPool`/`TestListedEncodersParsesOutput`/`TestZip*`/`TestIOLimiter*`/`TestTranscodeCopyBufPoolSize`）全绿，无需重复实现。
 - 2026-12-09 **发布 v1.9.10（服务端 1.9.10 + Android 1.8.21/30）**：服务端版本号 + syso 版本资源升 1.9.10.0；本次随包发布自 `v1.9.9` 以来的 CI 全绿修复（x/net 升 v0.56.0 修 GO-2026-5942、Windows-only 代码 build-tag 拆分使 Linux 可编译、Unix gradlew 入库、androidTest Int→Long、青瓷主题对比度 4.70:1、缓冲池测试容忍 sync.Pool）与 Android 1.8.21 头部修复。本地 go vet/test/build 全绿，CI `ee31544` 三 job 全绿。
 - 2026-12-09 Android **主页头部长名称不再挤掉「已连接」与右侧操作区**（五任务②收尾）：`activity_main.xml` 头部左侧「品牌+存储库名」区由无约束 `wrap_content` 改为 `0dp + layout_weight=1`（右侧芯片+刷新+更多为 wrap_content，LinearLayout 先测非权重子项，操作区永远优先占位），`diskInfo` 加 `maxLines=1` + `ellipsize=end`。Android 版本升 1.8.21 (30)，CHANGELOG/README/PLAN/AGENTS/RELEASING 同步。至此五任务①–⑤全部落地（①③④⑤见 97bb67a，②本次）。
 
