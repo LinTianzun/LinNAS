@@ -1,6 +1,6 @@
 # LinNAS — 本地云盘/NAS 方案与版本路线图
 
-> 当前组件版本（2026-12-03）：Windows 服务端 **1.9.8**；Android 客户端 **1.8.19**（`versionCode` 28）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
+> 当前组件版本（2026-12-09）：Windows 服务端 **1.9.9**；Android 客户端 **1.8.20**（`versionCode` 29）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
 
 > 下文保留早期技术决策与里程碑记录；历史版本号描述当时状态，不代表当前版本。
 
@@ -600,3 +600,20 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
 - 尊重系统「移除动画」设置（开发者选项关闭动画时 `windowAnimationStyle` 自动失效）。
 
 **验证**：服务端 `go test ./...` 全绿（UI 内嵌、build 须成功）；Android `:app:processDebugResources` / `:app:testDebugUnitTest` BUILD SUCCESSFUL（仅原有 Mdns/OfflineDownloader/ImageActivity Movie 弃用告警）。设计提案与完整规范见 `design-proposal/`（`web-premium.html` 17 界面 / `android-premium.html` 12 屏 / `themes.html` 10 主题对比 / `DESIGN_SPEC.md` 644 行）。
+
+### M25 双端注册审批 + 首次引导自定义管理员名 + Android 用户管理完善 + Web 对话空间 + 项目图标（2026-12-09，服务端 1.9.9 + Android 1.8.20/29）
+> 状态：已实现、双端构建与单测通过、随 tag `v1.9.9` 发布。
+
+**服务端 1.9.9**
+- **自助注册 + 管理员审批**：新增 `POST /api/register`（免登录；仅多用户模式，口令模式 403；用户名 2–32 rune 无空白、密码≥4、待审批≥5 → 429 防刷；创建 `role=user` pending 账号并记审计「注册」）。凭据正确但未审批 → 登录 **403「待审批」**（审计「登录拒绝」）；`withToken` 白名单放行 `/api/register`。新增 `register_test.go`。
+- **首次引导自定义管理员名**：`setup/complete` 新增可选 `username`（空回退 `admin`），Web 引导第 2 步可填；新增 `setup_test.go`。
+- **Web 对话空间**：新增 `src/15-space.js`（侧栏 `btn-space` + `chat` 图标 + `view-space` 视图 + `showSpace()`，进入开 SSE、离开转未读轮询）；修复 `VIEWS` 缺 `view-inbox` 旧 bug（点「收集箱」页面全空）。
+- **项目图标**（commit `8ea5823`）：托盘 `assets/linnas.ico`（7 尺寸）、`dist/favicon.ico` + 根路径 `/favicon.ico` 路由、exe 资源（go-winres `rsrc_windows_{amd64,386}.syso`，版本资源 + 图标，CI `go build` 自动链接）、README 置顶 logo。源图 `docs/brand/logo-source.jpg`，生成脚本 `scripts/gen-icons.py`。
+
+**Android 1.8.20 (29)**
+- **注册页**：新增 `RegisterActivity` + `activity_register.xml`，登录页「注册新账号」入口，提交后提示「已提交，等待管理员批准」。
+- **用户管理入口常显**：`btnUsers` 从「高级」分组提升到设置页「账号」区（登录状态行 + 用户管理行常驻）。
+- **修改我的密码**：新增 `btnChangePw`（已登录可见），Sheet 三输入校验（非空 / ≥4 位 / 两次一致 / ≠原密码），走 `POST /api/users/password`。
+- **启动图标**（commit `8ea5823`）：`@mipmap/ic_launcher` 旧式四密度圆角 PNG + 自适应前景全出血图，删除旧矢量。
+
+**验证**：服务端 `gofmt`（空）/ `go vet` / `go test -count=1 ./...` 全绿；Android `:app:testDebugUnitTest` + `:app:assembleDebug` 通过；端到端实测：注册 → 403 待审批 → 管理员批准 → 登录 200。发布：tag `v1.9.9` 触发 CI（`.github/workflows/release.yml`）出 exe + APK + SHA256 并创建 GitHub Release。
