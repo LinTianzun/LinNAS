@@ -64,6 +64,44 @@ func TestWebDAVPutAndGet(t *testing.T) {
 	}
 }
 
+func TestWebDAVGetRangeRequest(t *testing.T) {
+	s, libPath := newWebDAVTestServer(t, false)
+	const content = "hello world"
+	if err := os.WriteFile(filepath.Join(libPath, "range.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name         string
+		rangeHeader  string
+		status       int
+		body         string
+		contentRange string
+	}{
+		{"prefix", "bytes=0-4", http.StatusPartialContent, "hello", "bytes 0-4/11"},
+		{"middle", "bytes=6-10", http.StatusPartialContent, "world", "bytes 6-10/11"},
+		{"suffix", "bytes=-5", http.StatusPartialContent, "world", "bytes 6-10/11"},
+		{"unsatisfiable", "bytes=100-", http.StatusRequestedRangeNotSatisfiable, "", "bytes */11"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/dav/lib1/range.txt", nil)
+			req.Header.Set("Range", tc.rangeHeader)
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d; body: %q", rec.Code, tc.status, rec.Body.String())
+			}
+			if got := rec.Header().Get("Content-Range"); got != tc.contentRange {
+				t.Errorf("Content-Range = %q, want %q", got, tc.contentRange)
+			}
+			if tc.status == http.StatusPartialContent && rec.Body.String() != tc.body {
+				t.Errorf("body = %q, want %q", rec.Body.String(), tc.body)
+			}
+		})
+	}
+}
+
 func TestWebDAVOverwriteMovesPreviousFileToTrash(t *testing.T) {
 	s, libPath := newWebDAVTestServer(t, false)
 	target := filepath.Join(libPath, "existing.txt")
