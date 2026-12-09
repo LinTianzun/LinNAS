@@ -226,6 +226,43 @@ func TestUploadResumesPartialFileAndCompletes(t *testing.T) {
 	}
 }
 
+func TestUploadSessionIsBoundToOwner(t *testing.T) {
+	s := newUploadTestServer(t)
+	initBody, _ := json.Marshal(map[string]any{"vpath": "/lib1", "name": "owner.bin", "size": 1})
+	initReq := httptest.NewRequest(http.MethodPost, "/api/upload/init", bytes.NewReader(initBody))
+	initReq = initReq.WithContext(withUser(initReq.Context(), &Session{Username: "alice", Role: "user"}))
+	initRec := httptest.NewRecorder()
+	s.handleUploadInit(initRec, initReq)
+	if initRec.Code != http.StatusOK {
+		t.Fatalf("init status = %d, body: %s", initRec.Code, initRec.Body.String())
+	}
+	var initResp struct {
+		UploadID string `json:"uploadId"`
+	}
+	if err := json.Unmarshal(initRec.Body.Bytes(), &initResp); err != nil {
+		t.Fatal(err)
+	}
+	sess, ok := s.uploads.get(initResp.UploadID)
+	if !ok {
+		t.Fatal("upload session not found")
+	}
+	otherUser := httptest.NewRequest(http.MethodGet, "/api/upload/status?id="+sess.ID, nil)
+	otherUser = otherUser.WithContext(withUser(otherUser.Context(), &Session{Username: "bob", Role: "user"}))
+	rec := httptest.NewRecorder()
+	s.handleUploadStatus(rec, otherUser)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("other user status = %d, want 404; body: %s", rec.Code, rec.Body.String())
+	}
+
+	owner := httptest.NewRequest(http.MethodGet, "/api/upload/status?id="+sess.ID, nil)
+	owner = owner.WithContext(withUser(owner.Context(), &Session{Username: "alice", Role: "user"}))
+	ownerRec := httptest.NewRecorder()
+	s.handleUploadStatus(ownerRec, owner)
+	if ownerRec.Code != http.StatusOK {
+		t.Fatalf("owner status = %d, want 200; body: %s", ownerRec.Code, ownerRec.Body.String())
+	}
+}
+
 func TestUploadAbortRemovesPartialFileAndSession(t *testing.T) {
 	s := newUploadTestServer(t)
 	sess, _, err := startTestUpload(s, "abort.bin", 5)
