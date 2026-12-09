@@ -1,6 +1,6 @@
 # LinNAS — 本地云盘/NAS 方案与版本路线图
 
-> 当前组件版本（2026-12-09）：Windows 服务端 **1.9.9**；Android 客户端 **1.8.21**（`versionCode` 30）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
+> 当前组件版本（2026-12-09）：Windows 服务端 **1.9.10**；Android 客户端 **1.8.21**（`versionCode` 30）。发布流程见根目录 [RELEASING.md](RELEASING.md)。
 
 > 下文保留早期技术决策与里程碑记录；历史版本号描述当时状态，不代表当前版本。
 
@@ -617,3 +617,15 @@ v1.8.8 只把「名 · host」拼成一行，用户反馈希望**名称和 IP �
 - **启动图标**（commit `8ea5823`）：`@mipmap/ic_launcher` 旧式四密度圆角 PNG + 自适应前景全出血图，删除旧矢量。
 
 **验证**：服务端 `gofmt`（空）/ `go vet` / `go test -count=1 ./...` 全绿；Android `:app:testDebugUnitTest` + `:app:assembleDebug` 通过；端到端实测：注册 → 403 待审批 → 管理员批准 → 登录 200。发布：tag `v1.9.9` 触发 CI（`.github/workflows/release.yml`）出 exe + APK + SHA256 并创建 GitHub Release。
+
+### M26 CI 长期连红修复 + 发布 v1.9.10（2026-12-09，服务端 1.9.10 + Android 1.8.21/30）
+> 状态：已实现，CI 三 job（go-windows / go-race / android-emulator）全绿，随 tag `v1.9.10` 发布。
+
+**背景**：CI 自 2026-12-01 起每跑必红，Release job 却一直成功（只跑 release.yml）；tag `v1.9.9` 发布后逐项拉取 job 日志定位四轮才全绿。
+- 第一轮（`62ea88f`）：go-race 在 ubuntu 编译失败——`disks.go`/`fsops.go` 的 kernel32 调用与 `hotspot.go` 的 `SysProcAttr.HideWindow/CreationFlags` 是 Windows-only 且无 build tag；拆 `//go:build windows` + `disks_other.go`/`drives_{windows,other}.go`，SysProcAttr 复用既有 `hiddenProcAttr()`。go-windows 的 govulncheck 报 GO-2026-5942（x/net@v0.28.0 dnsmessage panic，`mdns.go:207` 可达）→ 升级 x/net v0.56.0、x/sys v0.46.0、x/text v0.38.0，复扫 0 漏洞。android-emulator 无 KVM 权限 → udev `99-kvm4all.rules` 步骤。
+- 第二轮（`cab684b`）：仓库从未入库 Unix `gradlew`（exit 127）→ 补 Gradle 8.7 官方脚本 +x；三个测试跨平台语义（samePath 非 Windows 跳过、favicon MIME 双值、overview 容量聚合 OS 守卫）。
+- 第三轮（`4fc495d`）：`androidTest` 源码此前从未被任何 CI job 编译——`OfflineDownloadWorkerTest` 两处 `OfflineStore.Item` 第 4 参 `bytes: Long` 传了 Int → `offset.toLong()`。
+- 第四轮（`baad19d`）：模拟器测试首次真正执行抓到真实无障碍缺陷——青瓷主题 accent `#2E7D6B` 对 raised surface 3.89:1 < 4.5:1；静态审计 6 主题×8 对比度断言确认仅此一处 → 改 `#296F5E`（4.70:1）。缓冲池测试单次 Put/Get 同一数组断言在 `-race` 下偶发假失败 → 20 次重试容忍 sync.Pool 语义。
+- 五任务②（`ee31544`）：Android 主页头部左侧区 `0dp+layout_weight=1` + `diskInfo` 单行省略号，长存储库名不再挤掉「已连接」与刷新/更多；Android 升 1.8.21 (30)。
+
+**发布**：服务端 1.9.8→**1.9.10**（sep 发布节奏：1.9.9 含①③④⑤，1.9.10 含 CI 修复 + syso 1.9.10.0），tag `v1.9.10` 触发 CI 出 exe + APK + SHA256。
