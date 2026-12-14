@@ -178,6 +178,12 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
+		// CSP:UI 全部资源同源;index.html 有少量内联 style 属性,故 style-src 放开 unsafe-inline。
+		// 视频/缩略图用 blob/data URL,EventSource 走同源;不放行 eval 与任意外链。
+		h.Set("Content-Security-Policy", "default-src 'self'; "+
+			"script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+			"img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; "+
+			"connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }

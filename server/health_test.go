@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +46,16 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if rec.Header().Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("缺 Referrer-Policy")
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "script-src 'self'") {
+		t.Errorf("CSP 缺少同源默认/script 限制: %q", csp)
+	}
+	if strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+		t.Errorf("CSP 不应放行内联脚本: %q", csp)
+	}
+	if !strings.Contains(csp, "object-src 'none'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("CSP 缺少 object/frame 限制: %q", csp)
 	}
 }
 
