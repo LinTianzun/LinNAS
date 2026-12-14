@@ -82,6 +82,17 @@ object BiometricGate {
             .edit().putBoolean(KEY_ENABLED, on).apply()
     }
 
+    /** 认证路径:总开关关闭 → 直接失败;有生物识别 → 走系统生物弹窗;否则 → 锁屏凭据降级。 */
+    internal enum class AuthRoute { DISABLED, BIOMETRIC, CREDENTIAL }
+
+    internal fun routeFor(enabled: Boolean, canUseBiometric: Boolean): AuthRoute = when {
+        !enabled -> AuthRoute.DISABLED
+        canUseBiometric -> AuthRoute.BIOMETRIC
+        else -> AuthRoute.CREDENTIAL
+    }
+
+    internal const val MSG_DISABLED = "已在设置中关闭生物识别"
+
     /**
      * 请求生物识别认证。API 28+ 走平台 BiometricPrompt,24-27 走 FingerprintManager,
      * 两者都不可用时降级为 KeyguardManager 的锁屏凭据确认。成功/失败均回调,绝不静默。
@@ -95,18 +106,21 @@ object BiometricGate {
         onSuccess: () -> Unit,
         onFail: (String) -> Unit,
     ) {
-        if (!isEnabled(activity)) {
-            onFail("已在设置中关闭生物识别")
-            return
-        }
-        if (canUse(activity)) {
-            if (Build.VERSION.SDK_INT >= 28) {
-                authenticatePlatform(activity, title, subtitle, onSuccess, onFail)
-            } else {
-                authenticateFingerprint(activity, title, subtitle, onSuccess, onFail)
+        when (routeFor(isEnabled(activity), canUse(activity))) {
+            AuthRoute.DISABLED -> {
+                onFail(MSG_DISABLED)
+                return
             }
-        } else {
-            authenticateCredentialFallback(activity, title, subtitle, onSuccess, onFail)
+            AuthRoute.BIOMETRIC -> {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    authenticatePlatform(activity, title, subtitle, onSuccess, onFail)
+                } else {
+                    authenticateFingerprint(activity, title, subtitle, onSuccess, onFail)
+                }
+            }
+            AuthRoute.CREDENTIAL -> {
+                authenticateCredentialFallback(activity, title, subtitle, onSuccess, onFail)
+            }
         }
     }
 

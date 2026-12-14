@@ -423,17 +423,7 @@ class VersionCheckActivity : ScreenScaffold() {
         val req = Request.Builder().url("$base/api/app/version$q").get().build()
         http.newCall(req).execute().use { resp ->
             val body = resp.body?.string() ?: ""
-            when {
-                resp.code == 404 -> {
-                    // 404 常见于「服务端没有可提供的更新包」,优先显示服务端返回的具体原因。
-                    val reason = try { JSONObject(body).optString("error") } catch (_: Exception) { "" }
-                    throw ApiException(
-                        if (reason.isNotBlank()) "服务端无可用更新包:$reason" else "服务端暂不支持在线更新检查"
-                    )
-                }
-                resp.code == 401 -> throw ApiException("登录状态已失效,请重新登录")
-                !resp.isSuccessful -> throw ApiException("检查更新失败(HTTP ${resp.code})")
-            }
+            versionCheckError(resp.code, body)?.let { throw ApiException(it) }
             val o = JSONObject(body)
             return ServerVer(
                 code = o.optLong("versionCode", -1L),
@@ -443,4 +433,44 @@ class VersionCheckActivity : ScreenScaffold() {
             )
         }
     }
+}
+
+/** 版本检查失败原因:404 优先显示服务端 error,否则降级为通用提示;2xx 返回 null。 */
+internal fun versionCheckError(code: Int, body: String): String? = when {
+    code == 404 -> {
+        val reason = jsonStringField(body, "error")
+        if (reason.isNotBlank()) "服务端无可用更新包:$reason" else "服务端暂不支持在线更新检查"
+    }
+    code == 401 -> "登录状态已失效,请重新登录"
+    code !in 200..299 -> "检查更新失败(HTTP $code)"
+    else -> null
+}
+
+/** 不依赖 org.json 的轻量取值(本地 JVM 单测里 org.json 是 stub),只处理一层字符串字段。 */
+internal fun jsonStringField(body: String, key: String): String {
+    val marker = "\"$key\""
+    val keyPos = body.indexOf(marker)
+    if (keyPos < 0) return ""
+    val colon = body.indexOf(':', keyPos + marker.length)
+    if (colon < 0) return ""
+    var i = colon + 1
+    while (i < body.length && body[i].isWhitespace()) i++
+    if (i >= body.length || body[i] != '"') return ""
+    i++
+    val out = StringBuilder()
+    while (i < body.length) {
+        val c = body[i++]
+        if (c == '"') return out.toString()
+        if (c == '\\' && i < body.length) {
+            when (val e = body[i++]) {
+                'n' -> out.append('\n')
+                'r' -> out.append('\r')
+                't' -> out.append('\t')
+                else -> out.append(e)
+            }
+        } else {
+            out.append(c)
+        }
+    }
+    return ""
 }
