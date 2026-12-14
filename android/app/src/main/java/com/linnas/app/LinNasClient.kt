@@ -572,6 +572,10 @@ class LinNasClient {
 
     fun vaultStatus(): JSONObject = JSONObject(get("/api/vault/status"))
 
+    /** GET /api/vault/transfers — 服务端保险箱传输历史(上传/下载/导入/导出)。 */
+    fun vaultTransfers(): List<VaultServerTransfer> =
+        parseVaultServerTransfers(get("/api/vault/transfers"))
+
     fun vaultSetup(password: String) {
         post("/api/vault/setup", JSONObject().put("password", password).toString())
     }

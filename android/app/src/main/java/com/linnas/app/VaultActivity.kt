@@ -65,6 +65,9 @@ class VaultActivity : AppCompatActivity() {
      */
     private val records = VaultTransferRecords()
 
+    /** 服务端传输历史(登录即可读);失败时保持空,界面退回纯本地视图。 */
+    private var serverTransfers: List<VaultServerTransfer> = emptyList()
+
     /** 传输记录刷新定时器:上传进度是异步回调过来的,得自己定时重画。 */
     private val transferHandler = Handler(Looper.getMainLooper())
     private var transferTicker: Runnable? = null
@@ -156,6 +159,7 @@ class VaultActivity : AppCompatActivity() {
         }
         // 回到页面时把保险箱里的传输记录刷一遍(下载可能是在后台完成的)
         if (vt != null) {
+            loadServerTransfers()
             renderTransfers()
             startTransferTicker()
         }
@@ -223,25 +227,32 @@ class VaultActivity : AppCompatActivity() {
     /** 保险箱里的下载任务(写在 TransferStore 里,kind=KIND_VAULT)。 */
     private fun vaultTransfers(): List<TransferStore.Item> = vaultTransferItems(TransferStore.all(this))
 
+    /** 拉取服务端已完成记录;失败静默降级为本地视图,不能因此打断解锁。 */
+    private fun loadServerTransfers() {
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                try { client.vaultTransfers() } catch (_: Exception) { emptyList() }
+            }
+            serverTransfers = loaded
+            renderTransfers()
+        }
+    }
+
     /**
-     * 画出保险箱的传输记录:上传来自内存表,下载来自 TransferStore。
-     *
-     * 为什么两类分开存:上传没有 URL、也不需要断点续传;下载要能暂停/续传,
-     * 复用 TransferService 才有这些能力。
+     * 画出保险箱的传输记录:本地进行中 + 服务端已完成,合并后统一渲染。
+     * 服务端请求失败时 records 为空,仍能看到本机正在跑的任务和历史记录。
      */
     private fun renderTransfers() {
         if (!::transferBox.isInitialized) return
-        val uploads = records.list()
-        val downloads = vaultTransfers()
-        if (uploads.isEmpty() && downloads.isEmpty()) {
+        val rows = mergeVaultTransferRecords(records.list(), vaultTransfers(), serverTransfers)
+        if (rows.isEmpty()) {
             transferPanel.visibility = View.GONE
             transferBox.removeAllViews()
             return
         }
         transferPanel.visibility = View.VISIBLE
         transferBox.removeAllViews()
-        for (rec in uploads) transferBox.addView(buildTransferRow(rec))
-        for (d in downloads) transferBox.addView(buildTransferRow(d))
+        for (rec in rows) transferBox.addView(buildTransferRow(rec))
     }
 
     /** 一条传输记录卡片:名称 + 大小 + 进度条 + 状态。 */
