@@ -301,7 +301,8 @@ func (s *Server) withToken(next http.Handler) http.Handler {
 			got = r.URL.Query().Get("token")
 		}
 		var sess *Session
-		if s.cfg.Token != "" && got == s.cfg.Token {
+		// 配置令牌用恒定时间比较,避免经响应耗时逐字节探测;会话令牌仍走哈希查表。
+		if s.cfg.Token != "" && subtleEqual(got, s.cfg.Token) {
 			sess = &Session{Username: "admin", Role: "admin", Token: got}
 		} else if ss := s.auth.Get(got); ss != nil {
 			sess = ss
