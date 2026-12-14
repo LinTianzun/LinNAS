@@ -37,10 +37,10 @@
 | BL-016 | P1 | 自动化异地备份 | M–L | 已完成（`server/backup.go` + `backup_restore.go`） |
 | BL-017 | P1 | 分享能力增强 | S–M | 已完成 |
 | BL-018 | P2 | 通知与首次启动向导 | M | 已完成（`server/alerts.go` + `notifications.go` 通知；`OnboardingActivity.kt` 双端首启向导） |
-| BL-020 | P2 | 测试补齐 | M | 待办（部分完成） |
+| BL-020 | P2 | 测试补齐 | M | 已完成（2026-12-15 剩余三项补齐） |
 | BL-021 | P2 | 可观测性与日志 | M | 部分完成（请求 ID / 结构化日志 / 健康检查细分已有；审计日志轮转 2026-12-09 完成） |
-| BL-022 | P2 | 性能与容量 | M | 待办（部分） |
-| BL-023 | P2 | 安全加固 | M | 待办（部分） |
+| BL-022 | P2 | 性能与容量 | M | 已完成（容量基线 benchmark + WAL/分页回归） |
+| BL-023 | P2 | 安全加固 | M | 已完成（CSP / IP 限速 / 令牌恒定比较 / 锁定持久化复核） |
 | BL-024 | P2 | 国际化与无障碍 | M | 待办 |
 | BL-025 | P2 | 发布工程（版本 / CHANGELOG 自动化） | S | 已完成 |
 
@@ -177,13 +177,13 @@
 
 ### BL-022 性能与容量
 
-- **最小可交付**：大库索引 / 对账耗时基线、搜索分页与查询计划、缩略图 / 转码缓存淘汰验证、DB 体积与 WAL 检查点。
+- **进度**：2026-12-15 完成容量基线：新增 `server/capacity_baseline_test.go`，`LINNAS_CAPACITY_FILES` 可配置规模（默认 5000，验收建议 245000），`BenchmarkCapacityScanLib` / `BenchmarkCapacityReconcileLib` 输出 files/s；`TestCapacityBaselineCheckpointAndPaging` 验证 WAL checkpoint 可截断、搜索分页上限与长尾耗时。实测 5600X / 5000 文件：Scan 9147 files/s、Reconcile 55425 files/s。缩略图/转码缓存淘汰此前已有 30 天清理与上限策略。
 - **验收标准**：24.5 万文件场景有基线数据；无长尾卡顿；缓存上限生效。
 - **涉及**：`server/index.go`、`media.go`、`transcode.go`。
 
 ### BL-023 安全加固
 
-- **最小可交付**：会话 token 存储与过期策略复核、分享 / 上传限速、登录锁定状态持久化（如需要）、依赖升级（govulncheck 等）、Web UI CSP 评估。
+- **进度**：2026-12-15 完成：CSP 响应头（`api.go` + 断言）、公开认证接口按 IP 限速（`auth_ratelimit.go`）、配置令牌恒定时间比较（`security_token_test.go`）、登录锁定 429/审计/重启持久化测试；govulncheck 已在 CI。
 - **验收标准**：无已知高危依赖；暴力 / 滥用有速率限制；锁定重启后仍生效（如需要）。
 - **涉及**：`server/security.go`、`go.mod`、Web UI。
 

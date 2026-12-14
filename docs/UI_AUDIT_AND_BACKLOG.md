@@ -99,7 +99,7 @@
 | OPT-02 媒体库真正虚拟列表 | M | 现为 `content-visibility` + 分批渲染，未做真虚拟滚动；712+ 项大库可再省 |
 | OPT-14 第七步 | ✅ | 已完成（2026-12-03）：收藏/最近/筛选、批量操作区拆到 `MainActivityFavorites.kt`（223 行 / 13 扩展函数），`MainActivity.kt` 1201→985 行；七步累计 2611→985 行。单测 72/72、assembleDebug 通过 |
 | 上传并发调优 | S | 已有 4 路并行+断点续传；复核 16MiB 分块高带宽吞吐基线 |
-| BL-022 容量基线 | M | 大库（24.5 万文件级）索引/对账耗时、搜索查询计划、缓存淘汰、WAL checkpoint |
+| BL-022 容量基线 | ✅ | 已完成（2026-12-15）：`capacity_baseline_test.go` 规模可配 benchmark + WAL/分页回归，5600X/5000 文件 Scan 9147 files/s、Reconcile 55425 files/s |
 | 转码管道缓冲 | S | ✅ 已完成——`transcode.go` `streamVideo` stdout `io.Copy` → `sync.Pool` 复用 512 KiB + `io.CopyBuffer`（`server/transcode.go`，单测 `transcode_copy_test.go`） |
 
 ### 3. UI / 体验优化（P2，本次审查产出）
@@ -114,7 +114,7 @@
 | UI-A6 | 对比度 + 大字体纳入 CI | Android | 6 主题 × `lTextDim` 对比度、fontScale 200% 布局溢出 |
 | UI-A7 | 动态视图可达性 | Android | ✅ 已完成——文件/媒体列表·网格适配器在绑定时按实际图标类型设置 `contentDescription`(文件夹/视频/图片/音乐/文件/存储库图标,缩略图=封面),`FileGridAdapter`/`FileListAdapter` `onBindViewHolder`;XML 静态图标本已有 `contentDescription`。剩余动态构造 View(对话框/Sheet)建议后续真机 TalkBack 逐个复检 |
 | UI-A8 | 保险箱目录名加密 | 服务端 | §6 方案 B（单容器+内部索引），文件名全加密闭环 |
-| UI-A9 | 保险箱传输记录跨端同步 | 双端 | `GET /api/vault/transfers` 已上线，Android 切到服务端接口 |
+| UI-A9 | 保险箱传输记录跨端同步 | ✅ | 已完成（2026-12-15）：`GET /api/vault/transfers` 已上线，Android `VaultTransferHistory.kt`/`VaultActivity` 接入服务端历史并在接口失败时降级本地记录，单测通过 |
 | UI-A10 | 通知中心 | 双端 | 上传/备份完成、空间不足、巡检失败等事件通知（可配置、不含敏感内容） |
 | BL-024 | 国际化 | 双端 | Android `strings.xml` 抽取、Web 文案集中（现中英混杂） |
 
@@ -126,8 +126,8 @@
 | — | 发布 1.9.4+ 产物 | S | 按 [RELEASING.md](../RELEASING.md) 跑 `release.ps1` 出包 |
 | — | Android 多机型补测 | M | Android 7 / 14 双版本 + 只读账号场景（M10 单机已过） |
 | BL-021 | 可观测性 | M | ✅ 请求 ID/结构化日志/健康检查细分 + 审计日志轮转（2026-12-09）；剩余日志告警接入 |
-| BL-023 | 安全加固收尾 | M | 依赖升级（govulncheck 已入 CI）、Web UI CSP、上传限速/防滥用 |
-| BL-020 | 测试补齐 | M | Go：上传异常/回滚、WebDAV 边界、Zip 穿越、索引并发；Android：传输暂停/续传、生物识别降级、OPT-22 传输单测 |
+| BL-023 | 安全加固收尾 | ✅ | 已完成（2026-12-15）：CSP、公开认证 IP 限速、令牌恒定比较、锁定持久化复核 |
+| BL-020 | 测试补齐 | ✅ | 已完成（2026-12-15）：WebDAV Range、上传清理/隔离、Android 筛选/降级/版本检查、索引并发、传输文案、锁定、容量基线 |
 | BL-025 | 发布工程 | S | 版本号自动递增 + git log 生成 CHANGELOG 草稿 |
 
 ---

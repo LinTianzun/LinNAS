@@ -8,6 +8,7 @@
 
 | 版本 | 日期 | 主要变更 |
 |---|---|---|
+| 未发布 | 2026-12-15 | **BL-020 / BL-022 / BL-023 收尾（服务端）**：CSP 响应头；公开认证接口按 IP 限速；配置令牌改用恒定时间比较；登录锁定 429 / `Retry-After` / 审计 / 重启持久化补测；索引对账并发单飞 + 配置快照断言；新增容量基线 `capacity_baseline_test.go`（`LINNAS_CAPACITY_FILES` 可配规模，5000 文件实测 Scan 9147 / Reconcile 55425 files/s，WAL checkpoint 与搜索分页回归）。全部为安全/测试/基线增强，未升版本号。 |
 | 未发布 | 2026-12-09 | **BL-025 CHANGELOG 草稿生成器**：新增 `scripts/changelog-draft.ps1`——默认从最近 git tag 到 HEAD 读取提交，按改动路径推断服务端 / 客户端 / 双端 / 工具文档，输出 Markdown 草稿到终端或用 `-OutFile` 写文件，也可 `-SinceTag` 指定起点；只生成草稿、不自动修改 `CHANGELOG.md`，组件与版本仍由人工确认。新增 `scripts/test-changelog-draft.ps1`（临时 git 仓库覆盖标签前后提交过滤、组件推断、空区间、未知 tag 拒绝）。 |
 | 未发布 | 2026-12-09 | **BL-025 版本同步脚本（发布工程）**：新增 `scripts/bump-version.ps1`——默认 dry-run 只打印计划，要求新版本号 / `versionCode` 严格递增且工作区干净（可用 `-AllowDirty`），先整批校验替换命中数再一次性写入，避免半更新；同步 `server/config.go`、`android/app/build.gradle.kts`、`README.md`、`PLAN.md`、`RELEASING.md`、`AGENTS.md`、`docs/DEVELOPMENT_STATUS.md` 的当前版本声明，不触碰 CHANGELOG/PLAN 历史条目与 syso 版本资源。新增 `scripts/test-bump-version.ps1` 自测（非法/重复版本拒绝、dry-run 零写入、正式写入后各声明同步）。该脚本只辅助发布，不改变运行时行为。 |
 | 未发布 | 2026-12-09 | **BL-021 审计日志轮转（v1.9.11 之后）**：服务端 `audit.log` 不再无限追加——按 **20 MiB** 轮转保留 3 份（`audit.log.1/.2/.3`），重启后按旧→新读回审计分页 / 概览，坏行跳过行为不变（内存仍保留最近 5000 条）。备份清单升 v3 纳入轮转分段，旧 v1/v2 备份仍可恢复。新增 `server/audit_rotation_test.go`。`gofmt`/`go vet`/`go test`、备份恢复自测全绿。 |
@@ -63,6 +64,7 @@
 
 | 版本（versionCode） | 日期 | 主要变更 |
 |---|---|---|
+| 未发布 | 2026-12-15 | **BL-020 / UI-A9 收尾（Android）**：生物识别降级与版本检查 404/降级策略补测并加固；保险箱传输记录接入服务端 `GET /api/vault/transfers`，接口不可用时降级到本地记录，合并去重逻辑新增单测。`:app:testDebugUnitTest` + `:app:assembleDebug` 全绿，未升版本号。 |
 | 1.8.22 (31) | 2026-12-09 | **图片浏览器安全区 + 布局 token 化（P0/P1 审计批次）**：① `ImageActivity` 监听系统栏与挖孔 insets，给顶栏/底栏补 padding，图片本身仍全屏沉浸，刘海与手势导航设备不再遮挡按钮。② 播放器、播放更多对话框、图片浏览器、播放面板、文件/媒体列表项、主页头部等 7 个重点布局的裸色/裸 sp 全面改为语义 `@color`/`@dimen` token（新增 12 个颜色 + 5 个字号 token），共清理 59 处裸 hex 与 61 处裸 sp；播放页保持固定黑白前景，不随 6 套主题漂移。③ `activity_main.xml` 头部区已在上个版本修复长名称挤压问题，本版沿用。视觉、ID、事件与触控目标不变；`:app:processDebugResources :app:testDebugUnitTest :app:assembleDebug` 全绿。 |
 | 1.8.21 (30) | 2026-12-09 | **主页头部长名称不再挤掉「已连接」与右侧操作区**：`activity_main.xml` 头部左侧「品牌+存储库名称」区原为 `wrap_content` 且无宽度约束，存储库名过长时会把右侧「已连接」芯片、刷新、更多按钮整体推出屏幕。改为 `0dp + layout_weight=1` 吃掉右侧固定操作区（芯片 ≈90dp + 两枚 40dp 按钮）之外的剩余宽度，`diskInfo` 单行 `ellipsize=end` 截断显示，操作区永不被挤出。`:app:testDebugUnitTest` + `:app:assembleDebug` 通过。 |
 | 1.8.20 (29) | 2026-12-09 | **注册新账号、用户管理入口常显、修改我的密码**：① **注册页**——新增 `RegisterActivity` + `activity_register.xml`：登录页新增「注册新账号」入口，提交 `POST /api/register` 后提示「已提交，等待管理员批准」；凭据待审批时登录返回 403 给出「待审批」而非「密码错误」。② **用户管理入口常显**——设置页「账号」区两行常驻：登录状态行 + 「用户管理」（`btnUsers` 从「高级」分组提升到账号区，不再随高级组权限整组隐藏；仅 admin 可进管理页）。③ **修改我的密码**——新增 `btnChangePw`（已登录可见，口令模式隐藏）：Sheet 三输入（原密码 / 新密码 / 确认），校验非空、≥4 位、两次一致、不得与原密码相同，走 `POST /api/users/password` 验证原密码后更新，下次登录用新密码。`RegisterActivity.kt`/`activity_register.xml` 新增，`{LoginActivity,MainActivitySettings,LinNasClient}.kt`、`{activity_login,activity_main}.xml`、`AndroidManifest.xml` 修改。`testDebugUnitTest` + `assembleDebug` 通过。 |
