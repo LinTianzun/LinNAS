@@ -77,6 +77,8 @@ type Server struct {
 	spaceEvents *spaceBroker
 	// zipJobs 保存 ZIP 解压后台任务(进度 / 取消 / 结果)。
 	zipJobs *zipJobManager
+	// authRate 对公开认证接口按 IP 限速,挡住Username spray。
+	authRate *authRateLimiter
 }
 
 // NewServer creates the HTTP mux with all routes registered.
@@ -110,6 +112,7 @@ func NewServer(cfg *Config) *Server {
 		vaultRoot:      resolveVaultDir(cfg),
 		spaceEvents:    newSpaceBroker(),
 		zipJobs:        newZipJobManager(),
+		authRate:       newAuthRateLimiter(),
 	}
 	// 统一后台任务框架(S3):每个 kind 独立持久化,保留最近 20 条结果。
 	s.jobs = NewJobManager(nil)
@@ -286,6 +289,12 @@ func (w *loggingResponseWriter) Flush() {
 func (s *Server) withToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		if s.authRate != nil && (p == "/api/auth/login" || p == "/api/register" ||
+			p == "/api/setup/complete") && !s.authRate.allow(clientIP(r)) {
+			w.Header().Set("Retry-After", strconv.Itoa(s.authRate.retryAfter(clientIP(r))))
+			writeErr(w, http.StatusTooManyRequests, "请求过于频繁,请稍后再试")
+			return
+		}
 		if p == "/api/health" || p == "/api/auth/status" || p == "/api/auth/login" ||
 			p == "/api/register" ||
 			p == "/api/setup/status" || p == "/api/setup/complete" {
